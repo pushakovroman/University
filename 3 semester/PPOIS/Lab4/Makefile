@@ -26,7 +26,7 @@ test: $(BUILD_DIR)
 coverage: $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(COVFLAGS) $(SRCS) tests/test_lab4.cpp -o $(TEST_BIN)_cov
 	./$(TEST_BIN)_cov
-	gcov -o $(BUILD_DIR) $(SRCS)
+	gcov -o $(BUILD_DIR) $(patsubst src/%.cpp,$(TEST_BIN)_cov-%.gcno,$(SRCS)) $(TEST_BIN)_cov-test_lab4.gcno
 
 clean:
 	rm -rf $(BUILD_DIR) *.gcov *.gcda *.gcno

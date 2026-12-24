@@ -34,7 +34,7 @@ test: $(BUILD_DIR)
 coverage: $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(COVFLAGS) $(SRCS) tests/test_museum.cpp -o $(TEST_BIN)_cov
 	./$(TEST_BIN)_cov
-	gcov -o $(BUILD_DIR) $(SRCS)
+	gcov -o $(BUILD_DIR) $(patsubst src/%.cpp,$(TEST_BIN)_cov-%.gcno,$(SRCS))
 
 docs:
 	doxygen Doxyfile
