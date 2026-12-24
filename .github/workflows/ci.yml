@@ -40,3 +40,15 @@ jobs:
           make all
           make coverage
           doxygen Doxyfile
+
+      - name: Build and test Transport & Logistics (Lab3) with coverage
+        working-directory: "3 semester/PPOIS/Lab3"
+        run: |
+          make all
+          make coverage
+
+      - name: Build and test Sorting & UndirectedGraph (Lab4) with coverage
+        working-directory: "3 semester/PPOIS/Lab4"
+        run: |
+          make all
+          make coverage
