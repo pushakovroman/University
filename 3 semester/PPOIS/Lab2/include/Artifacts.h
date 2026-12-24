@@ -162,6 +162,10 @@ public:
     const std::string& fullName() const noexcept { return fullName_; }
     /// @brief Возвращает национальность мастера.
     const std::string& nationality() const noexcept { return nationality_; }
+    /// @brief Возвращает год рождения мастера.
+    int birthYear() const noexcept { return birthYear_; }
+    /// @brief Возвращает год смерти мастера.
+    int deathYear() const noexcept { return deathYear_; }
     /// @brief Возвращает художественное направление.
     const std::string& artMovement() const noexcept { return artMovement_; }
 
@@ -277,7 +281,8 @@ public:
      * @param artist Профиль автора произведения.
      * @param canvasType Тип основы/холста картины.
      * @param paintMedium Техника и состав красок (например, Oil, Tempera).
-     * @param maxLightLux Максимально допустимая освещённость в люксах.
+     * @param maxLightLux Максимально допустимая освещённость в люксах (> 0).
+     * @throw InvalidArtifactDataException При передаче некорректных параметров инициализации.
      */
     Painting(const std::string& inventoryNumber,
              const std::string& title,
@@ -292,8 +297,8 @@ public:
              double maxLightLux = 150.0);
 
     /**
-     * @brief Проверяет безопасность освещённости currentLux.
-     * @details При наличии защитного стекла порог maxLightLux_ увеличивается на +25%.
+     * @brief Проверяет безопасность освещённости currentLux (>= 0).
+     * @details При наличии защитного стекла порог maxLightLux_ увеличивается на +25%; при currentLux < 0 возвращает false.
      * @param currentLux Текущий уровень освещённости в люксах.
      * @return Значение типа @c bool, вычисленное методом.
      */
@@ -307,7 +312,18 @@ public:
      * @return Значение типа @c double, вычисленное методом.
      */
     double evaluateArtisticValue() const;
+    /**
+     * @brief Рассчитывает страховой взнос для картины с учётом защитного стекла (*0.90 со стеклом, *1.15 без стекла).
+     * @param annualRate Годовая страховая тарифная ставка в долях (>= 0).
+     * @return Значение типа @c double, вычисленное методом.
+     * @throw InvalidArtifactDataException При передаче отрицательной тарифной ставки.
+     */
+    double calculateInsurancePremium(double annualRate) const override;
 
+    /// @brief Возвращает тип основы/холста картины.
+    const std::string& canvasType() const noexcept { return canvasType_; }
+    /// @brief Возвращает технику и состав красок картины.
+    const std::string& paintMedium() const noexcept { return paintMedium_; }
     /// @brief Возвращает признак наличия защитного стекла.
     bool hasProtectiveGlass() const noexcept { return hasProtectiveGlass_; }
     /// @brief Возвращает предельную допустимую освещённость (лк).
@@ -367,7 +383,7 @@ public:
      */
     bool verifyFloorCapacity(double maxLoadKgPerSqM) const;
     /**
-     * @brief Обрабатывает скульптуру защитным воском: разрешает уличное размещение и повышает сохранность на +5%.
+     * @brief Обрабатывает скульптуру защитным воском: разрешает уличное размещение и однократно повышает сохранность на +5%.
      */
     void applyProtectiveWax();
 
@@ -377,11 +393,16 @@ public:
     bool requiresReinforcedFloor() const noexcept { return requiresReinforcedFloor_; }
     /// @brief Возвращает признак пригодности для уличной установки.
     bool isOutdoorSafe() const noexcept { return isOutdoorSafe_; }
+    /// @brief Возвращает признак выполненной обработки скульптуры защитным воском.
+    bool isWaxed() const noexcept { return isWaxed_; }
+    /// @brief Возвращает профиль автора скульптуры.
+    const ArtistProfile& artist() const noexcept { return artist_; }
 
 private:
     std::string material_; ///< Материал скульптуры или расходный реставрационный материал.
     bool requiresReinforcedFloor_; ///< Требование усиленного перекрытия (масса >= 300 кг).
     bool isOutdoorSafe_; ///< Признак устойчивости скульптуры к размещению на открытом воздухе.
+    bool isWaxed_; ///< Признак выполненной обработки защитным воском.
     ArtistProfile artist_; ///< Профиль автора произведения.
 };
 
@@ -421,7 +442,7 @@ public:
                       double maxHumidityPercent = 55.0);
 
     /**
-     * @brief Выполняет цифровое сканирование (isDigitized_ = true) и добавляет +3% к сохранности.
+     * @brief Выполняет цифровое сканирование (isDigitized_ = true) и однократно добавляет +3% к сохранности.
      */
     void digitizeManuscript();
     /**
@@ -435,7 +456,18 @@ public:
      * @return Значение типа @c double, вычисленное методом.
      */
     double estimateReadingHours() const;
+    /**
+     * @brief Рассчитывает страховой взнос для рукописи (*0.95 для оцифрованной, *1.20 для неоцифрованной).
+     * @param annualRate Годовая страховая тарифная ставка в долях (>= 0).
+     * @return Значение типа @c double, вычисленное методом.
+     * @throw InvalidArtifactDataException При передаче отрицательной тарифной ставки.
+     */
+    double calculateInsurancePremium(double annualRate) const override;
 
+    /// @brief Возвращает язык рукописи.
+    const std::string& language() const noexcept { return language_; }
+    /// @brief Возвращает состав чернил рукописи.
+    const std::string& inkType() const noexcept { return inkType_; }
     /// @brief Возвращает статус оцифровки рукописи.
     bool isDigitized() const noexcept { return isDigitized_; }
     /// @brief Возвращает количество страниц рукописи.
@@ -468,10 +500,11 @@ public:
      * @param conditionPercent Текущий процент сохранности в диапазоне [0, 100].
      * @param dimensions Физические габариты и масса предмета.
      * @param era Историческая эпоха для сопоставления или атрибуции.
-     * @param excavationSite Место проведения археологических раскопок.
-     * @param discoveryYear Год обнаружения находки.
-     * @param soilDepthMeters Глубина залегания культурного слоя в метрах.
+     * @param excavationSite Место проведения археологических раскопок (непустая строка).
+     * @param discoveryYear Год обнаружения находки (>= creationYear).
+     * @param soilDepthMeters Глубина залегания культурного слоя в метрах (>= 0).
      * @param fragilityLevel Уровень хрупкости по шкале от 1 до 10.
+     * @throw InvalidArtifactDataException При передаче некорректных параметров инициализации.
      */
     ArcheologicalFind(const std::string& inventoryNumber,
                       const std::string& title,
@@ -502,6 +535,13 @@ public:
      * @return Значение типа @c int, вычисленное методом.
      */
     int yearsSinceDiscovery(int currentYear) const;
+    /**
+     * @brief Рассчитывает страховой взнос для находки с поправкой на хрупкость: base * (1.0 + 0.05 * fragilityLevel_).
+     * @param annualRate Годовая страховая тарифная ставка в долях (>= 0).
+     * @return Значение типа @c double, вычисленное методом.
+     * @throw InvalidArtifactDataException При передаче отрицательной тарифной ставки.
+     */
+    double calculateInsurancePremium(double annualRate) const override;
 
     /// @brief Возвращает результат проверки подлинности.
     bool isAuthenticVerified() const noexcept { return isAuthenticVerified_; }
@@ -509,6 +549,10 @@ public:
     int fragilityLevel() const noexcept { return fragilityLevel_; }
     /// @brief Возвращает место раскопок.
     const std::string& excavationSite() const noexcept { return excavationSite_; }
+    /// @brief Возвращает год обнаружения находки.
+    int discoveryYear() const noexcept { return discoveryYear_; }
+    /// @brief Возвращает глубину залегания культурного слоя в метрах.
+    double soilDepthMeters() const noexcept { return soilDepthMeters_; }
 
 private:
     std::string excavationSite_; ///< Место проведения археологических раскопок.

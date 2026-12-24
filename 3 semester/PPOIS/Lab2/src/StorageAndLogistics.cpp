@@ -17,30 +17,47 @@ constexpr double kMinDepositCoverageRatio = 0.20;
 constexpr double kPartnerRewardDelta = 3.0;
 constexpr double kPartnerDamagePenalty = 15.0;
 constexpr double kDailyFeeRate = 0.005;
+constexpr int kMinCatalogYear = 1900;
 } // namespace
 
 StorageRack::StorageRack(const std::string& rackCode, int shelfCount, double maxWeightKg)
     : rackCode_(rackCode),
-      shelfCount_(std::max(1, shelfCount)),
+      shelfCount_(shelfCount),
       maxWeightKg_(maxWeightKg),
       currentWeightKg_(0.0),
-      storedCount_(0) {}
+      storedCount_(0),
+      storedArtifactIds_() {
+    if (rackCode.empty() || shelfCount <= 0 || maxWeightKg <= 0.0) {
+        throw InvalidArtifactDataException("Invalid storage rack parameters");
+    }
+}
 
 void StorageRack::placeOnShelf(const Artifact& artifact) {
     double weight = artifact.dimensions().weightKg();
     if (currentWeightKg_ + weight > maxWeightKg_) {
         throw HallOvercapacityException(rackCode_, static_cast<int>(maxWeightKg_));
     }
+    if (std::find(storedArtifactIds_.begin(), storedArtifactIds_.end(), artifact.inventoryNumber()) !=
+        storedArtifactIds_.end()) {
+        throw InvalidArtifactDataException("Artifact already placed on rack: " + artifact.inventoryNumber());
+    }
+    storedArtifactIds_.push_back(artifact.inventoryNumber());
     currentWeightKg_ += weight;
-    ++storedCount_;
+    storedCount_ = static_cast<int>(storedArtifactIds_.size());
 }
 
 void StorageRack::removeFromShelf(const Artifact& artifact) {
-    if (storedCount_ <= 0) {
+    auto it = std::find(storedArtifactIds_.begin(), storedArtifactIds_.end(), artifact.inventoryNumber());
+    if (it == storedArtifactIds_.end()) {
         throw ArtifactNotFoundException(artifact.inventoryNumber());
     }
-    currentWeightKg_ = std::max(0.0, currentWeightKg_ - artifact.dimensions().weightKg());
-    --storedCount_;
+    storedArtifactIds_.erase(it);
+    storedCount_ = static_cast<int>(storedArtifactIds_.size());
+    if (storedArtifactIds_.empty()) {
+        currentWeightKg_ = 0.0;
+    } else {
+        currentWeightKg_ = std::max(0.0, currentWeightKg_ - artifact.dimensions().weightKg());
+    }
 }
 
 double StorageRack::remainingWeightCapacityKg() const {
@@ -55,9 +72,16 @@ TransportCrate::TransportCrate(const std::string& crateId,
       innerBounds_(innerBounds),
       isShockproof_(isShockproof),
       isClimateSealed_(isClimateSealed),
-      packedArtifactId_("") {}
+      packedArtifactId_("") {
+    if (crateId.empty()) {
+        throw InvalidArtifactDataException("Transport crate ID cannot be empty");
+    }
+}
 
 void TransportCrate::packArtifact(const Artifact& artifact) {
+    if (!packedArtifactId_.empty()) {
+        throw HallOvercapacityException("TransportCrate " + crateId_, 1);
+    }
     if (artifact.needsRestoration()) {
         throw RestorationRequiredException(artifact.title(), artifact.conditionPercent());
     }
@@ -85,7 +109,11 @@ PartnerMuseum::PartnerMuseum(const std::string& partnerName,
       country_(country),
       city_(city),
       reliabilityRating_(std::clamp(reliabilityRating, 0.0, 100.0)),
-      isVerifiedPartner_(isVerifiedPartner) {}
+      isVerifiedPartner_(isVerifiedPartner) {
+    if (partnerName.empty()) {
+        throw InvalidArtifactDataException("Partner museum name cannot be empty");
+    }
+}
 
 bool PartnerMuseum::isEligibleForHighValueLoan(double artifactValue) const {
     if (!isVerifiedPartner_) {
@@ -112,12 +140,19 @@ LoanAgreement::LoanAgreement(const std::string& agreementId,
                              const PartnerMuseum& partner)
     : agreementId_(agreementId),
       artifactId_(artifactId),
-      durationDays_(std::max(1, durationDays)),
+      durationDays_(durationDays),
       insuranceDeposit_(insuranceDeposit),
       isReturned_(false),
-      partner_(partner) {}
+      partner_(partner) {
+    if (agreementId.empty() || artifactId.empty() || durationDays <= 0 || insuranceDeposit < 0.0) {
+        throw InvalidArtifactDataException("Invalid loan agreement parameters");
+    }
+}
 
 void LoanAgreement::validateLoanForArtifact(const Artifact& artifact) const {
+    if (artifact.inventoryNumber() != artifactId_) {
+        throw LoanAgreementViolationException("Artifact inventory number does not match loan agreement");
+    }
     if (artifact.needsRestoration()) {
         throw RestorationRequiredException(artifact.title(), artifact.conditionPercent());
     }
@@ -129,12 +164,20 @@ void LoanAgreement::validateLoanForArtifact(const Artifact& artifact) const {
     }
 }
 
-void LoanAgreement::completeReturn(PartnerMuseum& partner, bool damaged) {
+void LoanAgreement::completeReturn(PartnerMuseum& partner, bool damagedOnReturn) {
+    if (isReturned_) {
+        throw LoanAgreementViolationException("Loan agreement already closed: " + agreementId_);
+    }
+    if (partner.partnerName() != partner_.partnerName()) {
+        throw LoanAgreementViolationException("Returning partner museum does not match agreement partner");
+    }
     isReturned_ = true;
-    if (damaged) {
+    if (damagedOnReturn) {
         partner.penalizeRating(kPartnerDamagePenalty);
+        partner_.penalizeRating(kPartnerDamagePenalty);
     } else {
         partner.upgradeRating(kPartnerRewardDelta);
+        partner_.upgradeRating(kPartnerRewardDelta);
     }
 }
 
@@ -150,31 +193,54 @@ CatalogEntry::CatalogEntry(const std::string& entryCode,
       artifactId_(artifactId),
       hallNumber_(hallNumber),
       scientificDescription_(scientificDescription),
-      isPublishedOnline_(false) {}
+      isPublishedOnline_(false) {
+    if (entryCode.empty() || artifactId.empty() || hallNumber <= 0) {
+        throw InvalidArtifactDataException("Invalid catalog entry parameters");
+    }
+}
 
 void CatalogEntry::publishToOnlineCatalog() {
     isPublishedOnline_ = true;
 }
 
 void CatalogEntry::relocateToHall(int newHallNumber) {
+    if (newHallNumber <= 0) {
+        throw InvalidArtifactDataException("Target hall number must be positive");
+    }
     hallNumber_ = newHallNumber;
 }
 
 bool CatalogEntry::matchesSearchQuery(const std::string& keyword) const {
+    if (keyword.empty()) {
+        return false;
+    }
     return artifactId_.find(keyword) != std::string::npos ||
            scientificDescription_.find(keyword) != std::string::npos ||
            entryCode_.find(keyword) != std::string::npos;
 }
 
 CollectionCatalog::CollectionCatalog(const std::string& catalogTitle, int lastUpdatedYear)
-    : catalogTitle_(catalogTitle), lastUpdatedYear_(lastUpdatedYear), entries_() {}
+    : catalogTitle_(catalogTitle), lastUpdatedYear_(lastUpdatedYear), entries_() {
+    if (catalogTitle.empty() || lastUpdatedYear < kMinCatalogYear) {
+        throw InvalidArtifactDataException("Invalid collection catalog parameters");
+    }
+}
 
 void CollectionCatalog::registerArtifact(const Artifact& artifact,
                                          int hallNumber,
-                                         const std::string& description) {
+                                         const std::string& description,
+                                         bool publishImmediately) {
+    for (const CatalogEntry& existing : entries_) {
+        if (existing.artifactId() == artifact.inventoryNumber()) {
+            throw InvalidArtifactDataException("Artifact already registered in catalog: " +
+                                               artifact.inventoryNumber());
+        }
+    }
     std::string code = "CAT-" + artifact.inventoryNumber();
     CatalogEntry entry(code, artifact.inventoryNumber(), hallNumber, description);
-    entry.publishToOnlineCatalog();
+    if (publishImmediately) {
+        entry.publishToOnlineCatalog();
+    }
     entries_.push_back(entry);
 }
 

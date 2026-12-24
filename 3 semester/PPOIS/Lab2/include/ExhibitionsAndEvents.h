@@ -25,11 +25,12 @@ class Exhibition {
 public:
     /**
      * @brief Конструктор класса Exhibition.
-     * @param exhibitionId Уникальный идентификатор выставки.
-     * @param title Наименование экспоната или выставки.
+     * @param exhibitionId Уникальный идентификатор выставки (непустая строка).
+     * @param title Наименование экспоната или выставки (непустая строка).
      * @param theme Тематическая категория экспозиции.
-     * @param baseTicketPrice Базовая стоимость стандартного входного билета.
+     * @param baseTicketPrice Базовая стоимость стандартного входного билета (>= 0).
      * @param isTemporary Признак временной (гастрольной) выставки.
+     * @throw InvalidArtifactDataException При передаче некорректных параметров выставки.
      */
     Exhibition(const std::string& exhibitionId = "EXH-01",
                const std::string& title = "Masterpieces of Antiquity",
@@ -38,11 +39,12 @@ public:
                bool isTemporary = false);
 
     /**
-     * @brief Добавляет экспонат в состав выставки после проверки сохранности и вместимости зала.
+     * @brief Добавляет экспонат в состав выставки после проверки сохранности, вместимости зала и отсутствия дубликата.
      * @param artifact Музейный экспонат, участвующий в операции.
      * @param hall Выставочный зал, задействованный в операции.
      * @throw RestorationRequiredException При нарушении бизнес-правил или инвариантов операции.
      * @throw HallOvercapacityException При нарушении бизнес-правил или инвариантов операции.
+     * @throw InvalidArtifactDataException Если экспонат с таким инвентарным номером уже добавлен в выставку.
      */
     void addExhibit(const Artifact& artifact, const ExhibitionHall& hall);
     /**
@@ -65,8 +67,12 @@ public:
     const std::string& exhibitionId() const noexcept { return exhibitionId_; }
     /// @brief Возвращает наименование.
     const std::string& title() const noexcept { return title_; }
+    /// @brief Возвращает тематическую категорию экспозиции.
+    const std::string& theme() const noexcept { return theme_; }
     /// @brief Возвращает базовую цену билета.
     double baseTicketPrice() const noexcept { return baseTicketPrice_; }
+    /// @brief Возвращает true, если выставка является временной.
+    bool isTemporary() const noexcept { return isTemporary_; }
     /// @brief Возвращает true, если выставка открыта.
     bool isOpen() const noexcept { return isOpen_; }
     /// @brief Возвращает число экспонатов на выставке.
@@ -118,6 +124,8 @@ public:
 
     /// @brief Возвращает идентификатор маршрута.
     const std::string& routeId() const noexcept { return routeId_; }
+    /// @brief Возвращает название экскурсионного маршрута.
+    const std::string& routeTitle() const noexcept { return routeTitle_; }
     /// @brief Возвращает расчётную длительность маршрута в минутах.
     int durationMinutes() const noexcept { return durationMinutes_; }
     /// @brief Возвращает число залов-остановок в маршруте.
@@ -140,10 +148,11 @@ class GuidedTour {
 public:
     /**
      * @brief Конструктор класса GuidedTour.
-     * @param tourId Уникальный код групповой экскурсии.
-     * @param language Язык рукописи, экскурсии или озвучки аудиогида.
+     * @param tourId Уникальный код групповой экскурсии (непустая строка).
+     * @param language Язык рукописи, экскурсии или озвучки аудиогида (непустая строка).
      * @param maxParticipants Максимальный размер экскурсионной группы (>= 1).
      * @param route Маршрут следования экскурсии по залам.
+     * @throw InvalidArtifactDataException При передаче некорректных параметров экскурсии.
      */
     GuidedTour(const std::string& tourId,
                const std::string& language,
@@ -151,18 +160,20 @@ public:
                const ExcursionRoute& route);
 
     /**
-     * @brief Записывает участника в группу с проверкой лимита maxParticipants_.
-     * @throw TicketSoldOutException При нарушении бизнес-правил или инвариантов операции.
+     * @brief Записывает участника в незавершённую группу с проверкой лимита maxParticipants_.
+     * @throw ExhibitionClosedException Если экскурсия уже завершена.
+     * @throw TicketSoldOutException При заполнении лимита участников.
      */
     void enrollParticipant();
     /**
-     * @brief Отменяет запись одного участника (если currentParticipants_ > 0).
+     * @brief Отменяет запись одного участника в незавершённой экскурсии (если currentParticipants_ > 0).
+     * @throw ExhibitionClosedException Если экскурсия уже завершена.
      */
     void cancelParticipant();
     /**
-     * @brief Проводит экскурсию и помечает её завершённой.
+     * @brief Проводит экскурсию и помечает её завершённой (повторное проведение запрещено).
      * @details Требует наличия участников и остановок в маршруте.
-     * @throw ExhibitionClosedException При нарушении бизнес-правил или инвариантов операции.
+     * @throw ExhibitionClosedException Если экскурсия уже проведена или не имеет участников/остановок.
      */
     void conductTour();
     /**
@@ -175,6 +186,8 @@ public:
     const std::string& tourId() const noexcept { return tourId_; }
     /// @brief Возвращает язык проведения экскурсии.
     const std::string& language() const noexcept { return language_; }
+    /// @brief Возвращает максимальный размер экскурсионной группы.
+    int maxParticipants() const noexcept { return maxParticipants_; }
     /// @brief Возвращает текущее число записанных участников.
     int currentParticipants() const noexcept { return currentParticipants_; }
     /// @brief Возвращает признак завершённости экскурсии.
@@ -201,10 +214,11 @@ class AudioGuideDevice {
 public:
     /**
      * @brief Конструктор класса AudioGuideDevice.
-     * @param deviceId Серийный номер устройства аудиогида.
+     * @param deviceId Серийный номер устройства аудиогида (непустая строка).
      * @param batteryPercent Уровень заряда аккумулятора [0..100%].
      * @param selectedLanguage Выбранный язык аудиодорожки.
-     * @param loadedTracksCount Количество загруженных аудиотреков.
+     * @param loadedTracksCount Количество загруженных аудиотреков (>= 0).
+     * @throw InvalidArtifactDataException При передаче некорректных параметров устройства.
      */
     AudioGuideDevice(const std::string& deviceId = "AG-101",
                      int batteryPercent = 100,
@@ -218,9 +232,12 @@ public:
      */
     void rentToVisitor(const std::string& language);
     /**
-     * @brief Воспроизводит аудиотрек длительностью trackMinutes.
+     * @brief Воспроизводит аудиотрек длительностью trackMinutes на арендованном заряженном устройстве.
      * @details Разряд батареи max(1, trackMinutes / 2)%.
-     * @param trackMinutes Длительность прослушиваемого аудиотрека в минутах.
+     * @param trackMinutes Длительность прослушиваемого аудиотрека в минутах (> 0).
+     * @throw InvalidTicketException Если устройство не находится в аренде у посетителя.
+     * @throw InvalidArtifactDataException Если длительность трека <= 0.
+     * @throw StaffNotAvailableException Если заряд батареи полностью исчерпан (<= 0%).
      */
     void playTrack(int trackMinutes);
     /**
@@ -241,6 +258,8 @@ public:
     bool isRented() const noexcept { return isRented_; }
     /// @brief Возвращает активный язык озвучки.
     const std::string& selectedLanguage() const noexcept { return selectedLanguage_; }
+    /// @brief Возвращает количество загруженных аудиотреков.
+    int loadedTracksCount() const noexcept { return loadedTracksCount_; }
 
 private:
     std::string deviceId_; ///< Серийный номер устройства аудиогида.
@@ -260,11 +279,12 @@ class SpecialEvent {
 public:
     /**
      * @brief Конструктор класса SpecialEvent.
-     * @param eventId Идентификатор специального мероприятия.
-     * @param eventName Название культурного мероприятия.
+     * @param eventId Идентификатор специального мероприятия (непустая строка).
+     * @param eventName Название культурного мероприятия (непустая строка).
      * @param eventType Тип мероприятия (лекция, Ночь музеев, мастер-класс).
      * @param maxGuests Предельное количество гостей (>= 1).
-     * @param entryFee Стоимость входного билета на мероприятие.
+     * @param entryFee Стоимость входного билета на мероприятие (>= 0).
+     * @throw InvalidArtifactDataException При передаче некорректных параметров мероприятия.
      */
     SpecialEvent(const std::string& eventId,
                  const std::string& eventName,
@@ -292,8 +312,14 @@ public:
     const std::string& eventId() const noexcept { return eventId_; }
     /// @brief Возвращает название мероприятия.
     const std::string& eventName() const noexcept { return eventName_; }
+    /// @brief Возвращает тип мероприятия.
+    const std::string& eventType() const noexcept { return eventType_; }
+    /// @brief Возвращает предельное количество гостей.
+    int maxGuests() const noexcept { return maxGuests_; }
     /// @brief Возвращает число зарегистрированных гостей.
     int registeredGuests() const noexcept { return registeredGuests_; }
+    /// @brief Возвращает стоимость входного билета на мероприятие.
+    double entryFee() const noexcept { return entryFee_; }
 
 private:
     std::string eventId_; ///< Идентификатор специального мероприятия.
@@ -314,20 +340,30 @@ class ExhibitionSchedule {
 public:
     /**
      * @brief Конструктор класса ExhibitionSchedule.
-     * @param calendarYear Календарный год планирования расписания.
+     * @param calendarYear Календарный год планирования расписания (>= 1900).
+     * @throw InvalidArtifactDataException Если год расписания меньше 1900.
      */
     explicit ExhibitionSchedule(int calendarYear = 2026);
 
     /**
-     * @brief Добавляет выставку в календарное расписание года.
+     * @brief Добавляет выставку в календарное расписание года с проверкой уникальности идентификатора.
      * @param exhibition Выставка для добавления в расписание, организации или продажи билета.
+     * @throw InvalidArtifactDataException Если выставка с таким идентификатором уже запланирована.
      */
     void scheduleExhibition(const Exhibition& exhibition);
     /**
-     * @brief Добавляет специальное мероприятие в календарный план.
+     * @brief Добавляет специальное мероприятие в календарный план с проверкой уникальности идентификатора.
      * @param event Специальное мероприятие для включения в расписание.
+     * @throw InvalidArtifactDataException Если мероприятие с таким идентификатором уже запланировано.
      */
     void scheduleEvent(const SpecialEvent& event);
+    /**
+     * @brief Открывает запланированную в расписании выставку по её идентификатору.
+     * @param exhibitionId Уникальный идентификатор запланированной выставки.
+     * @throw ArtifactNotFoundException Если выставка с таким идентификатором не найдена в расписании.
+     * @throw ExhibitionClosedException Если у выставки нет ни одного экспоната.
+     */
+    void openScheduledExhibition(const std::string& exhibitionId);
     /**
      * @brief Подсчитывает число выставок в расписании со статусом isOpen() == true.
      * @return Значение типа @c int, вычисленное методом.

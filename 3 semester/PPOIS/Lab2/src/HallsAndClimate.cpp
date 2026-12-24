@@ -7,14 +7,21 @@
 #include "HallsAndClimate.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr double kDefaultTempC = 20.0;
 constexpr double kDefaultHumidity = 45.0;
 constexpr double kDefaultLux = 120.0;
+constexpr double kMinHumidityPercent = 0.0;
+constexpr double kMaxHumidityPercent = 100.0;
+constexpr double kMinManuscriptHumidityPercent = 30.0;
+constexpr double kGlassLightBonusFactor = 1.25;
 constexpr double kWattsPerLampAtFull = 18.0;
 constexpr int kNightModeDimmingPercent = 15;
 constexpr double kFullLuxAt100Percent = 200.0;
+constexpr int kMinSecurityLevel = 1;
+constexpr int kMaxSecurityLevel = 5;
 } // namespace
 
 ClimateSensor::ClimateSensor(const std::string& sensorId,
@@ -25,9 +32,19 @@ ClimateSensor::ClimateSensor(const std::string& sensorId,
       temperatureCelsius_(temperatureCelsius),
       humidityPercent_(humidityPercent),
       lightLux_(lightLux),
-      isOnline_(true) {}
+      isOnline_(true) {
+    if (sensorId.empty()) {
+        throw InvalidArtifactDataException("Climate sensor ID cannot be empty");
+    }
+    if (humidityPercent < kMinHumidityPercent || humidityPercent > kMaxHumidityPercent || lightLux < 0.0) {
+        throw InvalidArtifactDataException("Climate sensor readings are out of physical range");
+    }
+}
 
 void ClimateSensor::updateReadings(double tempC, double humidity, double lux) {
+    if (humidity < kMinHumidityPercent || humidity > kMaxHumidityPercent || lux < 0.0) {
+        throw InvalidArtifactDataException("Climate sensor readings are out of physical range");
+    }
     temperatureCelsius_ = tempC;
     humidityPercent_ = humidity;
     lightLux_ = lux;
@@ -35,6 +52,11 @@ void ClimateSensor::updateReadings(double tempC, double humidity, double lux) {
 }
 
 bool ClimateSensor::isWithinNorms(double minTemp, double maxTemp, double maxHumidity, double maxLux) const {
+    if (minTemp > maxTemp ||
+        maxHumidity < kMinHumidityPercent || maxHumidity > kMaxHumidityPercent ||
+        maxLux < 0.0) {
+        throw InvalidArtifactDataException("Invalid climate norm boundaries");
+    }
     return isOnline_ &&
            temperatureCelsius_ >= minTemp &&
            temperatureCelsius_ <= maxTemp &&
@@ -49,6 +71,10 @@ void ClimateSensor::calibrateSensor() {
     isOnline_ = true;
 }
 
+void ClimateSensor::disconnectSensor() {
+    isOnline_ = false;
+}
+
 ClimateControlUnit::ClimateControlUnit(const std::string& unitId,
                                        double targetTempCelsius,
                                        double targetHumidityPercent,
@@ -57,7 +83,13 @@ ClimateControlUnit::ClimateControlUnit(const std::string& unitId,
       targetTempCelsius_(targetTempCelsius),
       targetHumidityPercent_(targetHumidityPercent),
       maxLightLux_(maxLightLux),
-      isActive_(true) {}
+      isActive_(true) {
+    if (unitId.empty() ||
+        targetHumidityPercent < kMinHumidityPercent || targetHumidityPercent > kMaxHumidityPercent ||
+        maxLightLux <= 0.0) {
+        throw InvalidArtifactDataException("Invalid climate control unit configuration");
+    }
+}
 
 void ClimateControlUnit::adjustToSensor(ClimateSensor& sensor) {
     isActive_ = true;
@@ -67,13 +99,19 @@ void ClimateControlUnit::adjustToSensor(ClimateSensor& sensor) {
 void ClimateControlUnit::verifyArtifactSafety(const AncientManuscript& manuscript,
                                               const ClimateSensor& sensor) const {
     if (!manuscript.isHumiditySafe(sensor.humidityPercent())) {
-        throw ClimateOutOfRangeException("Humidity", sensor.humidityPercent(), manuscript.maxHumidityPercent());
+        double allowedLimit = (sensor.humidityPercent() < kMinManuscriptHumidityPercent)
+                                  ? kMinManuscriptHumidityPercent
+                                  : manuscript.maxHumidityPercent();
+        throw ClimateOutOfRangeException("Humidity", sensor.humidityPercent(), allowedLimit);
     }
 }
 
 void ClimateControlUnit::verifyPaintingLight(const Painting& painting, const ClimateSensor& sensor) const {
     if (!painting.isLightSafe(sensor.lightLux())) {
-        throw ClimateOutOfRangeException("LightLux", sensor.lightLux(), painting.maxLightLux());
+        double effectiveLimit = painting.hasProtectiveGlass()
+                                    ? painting.maxLightLux() * kGlassLightBonusFactor
+                                    : painting.maxLightLux();
+        throw ClimateOutOfRangeException("LightLux", sensor.lightLux(), effectiveLimit);
     }
 }
 
@@ -86,9 +124,54 @@ DisplayCase::DisplayCase(const std::string& caseId,
       hasAlarm_(hasAlarm),
       isHermetic_(isHermetic),
       isLocked_(false),
-      placedArtifact_(nullptr) {}
+      placedArtifact_(nullptr) {
+    if (caseId.empty()) {
+        throw InvalidArtifactDataException("Display case ID cannot be empty");
+    }
+}
+
+DisplayCase::~DisplayCase() {
+    if (placedArtifact_ != nullptr) {
+        placedArtifact_->setOnDisplay(false);
+        placedArtifact_ = nullptr;
+    }
+}
+
+DisplayCase::DisplayCase(DisplayCase&& other) noexcept
+    : caseId_(std::move(other.caseId_)),
+      maxDimensions_(other.maxDimensions_),
+      hasAlarm_(other.hasAlarm_),
+      isHermetic_(other.isHermetic_),
+      isLocked_(other.isLocked_),
+      placedArtifact_(other.placedArtifact_) {
+    other.placedArtifact_ = nullptr;
+    other.isLocked_ = false;
+}
+
+DisplayCase& DisplayCase::operator=(DisplayCase&& other) noexcept {
+    if (this != &other) {
+        if (placedArtifact_ != nullptr) {
+            placedArtifact_->setOnDisplay(false);
+        }
+        caseId_ = std::move(other.caseId_);
+        maxDimensions_ = other.maxDimensions_;
+        hasAlarm_ = other.hasAlarm_;
+        isHermetic_ = other.isHermetic_;
+        isLocked_ = other.isLocked_;
+        placedArtifact_ = other.placedArtifact_;
+        other.placedArtifact_ = nullptr;
+        other.isLocked_ = false;
+    }
+    return *this;
+}
 
 void DisplayCase::mountArtifact(Artifact& artifact) {
+    if (isLocked_) {
+        throw SecurityBreachException("DisplayCase " + caseId_ + " is locked");
+    }
+    if (placedArtifact_ != nullptr) {
+        throw HallOvercapacityException("DisplayCase " + caseId_, 1);
+    }
     if (artifact.needsRestoration()) {
         throw RestorationRequiredException(artifact.title(), artifact.conditionPercent());
     }
@@ -100,15 +183,21 @@ void DisplayCase::mountArtifact(Artifact& artifact) {
 }
 
 void DisplayCase::unmountArtifact() {
+    if (isLocked_) {
+        throw SecurityBreachException("DisplayCase " + caseId_ + " is locked");
+    }
     if (placedArtifact_ != nullptr) {
         placedArtifact_->setOnDisplay(false);
         placedArtifact_ = nullptr;
     }
-    isLocked_ = false;
 }
 
 void DisplayCase::lockCase() {
     isLocked_ = true;
+}
+
+void DisplayCase::unlockCase() {
+    isLocked_ = false;
 }
 
 bool DisplayCase::isSuitableForFragile() const {
@@ -120,13 +209,35 @@ LightingSystem::LightingSystem(const std::string& systemId,
                                double currentLux,
                                int dimmingPercent)
     : systemId_(systemId),
-      lampCount_(std::max(1, lampCount)),
+      lampCount_(lampCount),
       currentLux_(currentLux),
-      dimmingPercent_(std::clamp(dimmingPercent, 0, 100)) {}
+      maxLux_(kFullLuxAt100Percent),
+      dimmingPercent_(dimmingPercent) {
+    if (systemId.empty()) {
+        throw InvalidArtifactDataException("Lighting system ID cannot be empty");
+    }
+    if (lampCount <= 0) {
+        throw InvalidArtifactDataException("Lamp count must be positive");
+    }
+    if (currentLux < 0.0) {
+        throw InvalidArtifactDataException("Current lux cannot be negative");
+    }
+    if (dimmingPercent < 0 || dimmingPercent > 100) {
+        throw InvalidArtifactDataException("Dimming percent must be in range [0, 100]");
+    }
+    if (dimmingPercent_ > 0 && currentLux_ > 0.0) {
+        maxLux_ = currentLux_ * (100.0 / static_cast<double>(dimmingPercent_));
+    } else {
+        maxLux_ = (currentLux_ > 0.0) ? currentLux_ : kFullLuxAt100Percent;
+        if (dimmingPercent_ == 0) {
+            currentLux_ = 0.0;
+        }
+    }
+}
 
 void LightingSystem::setDimming(int percent) {
     dimmingPercent_ = std::clamp(percent, 0, 100);
-    currentLux_ = kFullLuxAt100Percent * (static_cast<double>(dimmingPercent_) / 100.0);
+    currentLux_ = maxLux_ * (static_cast<double>(dimmingPercent_) / 100.0);
 }
 
 double LightingSystem::calculatePowerConsumptionWatts() const {
@@ -149,7 +260,12 @@ ExhibitionHall::ExhibitionHall(int hallNumber,
       areaSqMeters_(areaSqMeters),
       maxVisitors_(maxVisitors),
       currentVisitors_(0),
-      maxFloorLoadKgPerSqM_(maxFloorLoadKgPerSqM) {}
+      maxFloorLoadKgPerSqM_(maxFloorLoadKgPerSqM) {
+    if (hallNumber <= 0 || hallName.empty() || areaSqMeters <= 0.0 ||
+        maxVisitors < 0 || maxFloorLoadKgPerSqM <= 0.0) {
+        throw InvalidArtifactDataException("Invalid exhibition hall parameters");
+    }
+}
 
 void ExhibitionHall::admitVisitors(int count) {
     if (count < 0 || currentVisitors_ + count > maxVisitors_) {
@@ -181,11 +297,19 @@ StorageVault::StorageVault(const std::string& vaultId,
       maxCapacity_(maxCapacity),
       securityLevel_(securityLevel),
       climateUnit_(climateUnit),
-      storedArtifacts_() {}
+      storedArtifacts_() {
+    if (vaultId.empty() || maxCapacity <= 0 ||
+        securityLevel < kMinSecurityLevel || securityLevel > kMaxSecurityLevel) {
+        throw InvalidArtifactDataException("Invalid storage vault configuration");
+    }
+}
 
 void StorageVault::depositArtifact(Artifact& artifact) {
     if (static_cast<int>(storedArtifacts_.size()) >= maxCapacity_) {
         throw HallOvercapacityException(vaultId_, maxCapacity_);
+    }
+    if (containsArtifact(artifact.inventoryNumber())) {
+        throw InvalidArtifactDataException("Artifact already stored in vault: " + artifact.inventoryNumber());
     }
     artifact.setOnDisplay(false);
     storedArtifacts_.push_back(&artifact);

@@ -14,6 +14,15 @@ constexpr double kMaxExperienceBonusRate = 0.60;
 constexpr double kMasterpieceValueThreshold = 100000.0;
 constexpr int kMinLevelForMasterpiece = 4;
 constexpr int kMaxCertificationLevel = 5;
+constexpr double kCuratorPhdBonus = 300.0;
+constexpr double kCuratorOtherDegreeBonus = 150.0;
+constexpr double kCuratorExhibitionBonus = 150.0;
+constexpr double kGuideLanguageBonus = 100.0;
+constexpr double kGuideRatingBonusPerPoint = 50.0;
+constexpr double kRestorerCertificationBonusRate = 0.05;
+constexpr double kGuardHazardBonusRate = 0.10;
+constexpr double kGuardRadioBonus = 100.0;
+constexpr double kGuardIncidentBonus = 50.0;
 } // namespace
 
 Employee::Employee(const std::string& employeeId,
@@ -27,6 +36,10 @@ Employee::Employee(const std::string& employeeId,
       baseSalary_(std::max(0.0, baseSalary)),
       yearsOfExperience_(std::max(0, yearsOfExperience)),
       isOnDuty_(false) {}
+
+std::shared_ptr<Employee> Employee::clone() const {
+    return std::make_shared<Employee>(*this);
+}
 
 void Employee::startShift() {
     isOnDuty_ = true;
@@ -51,7 +64,25 @@ Curator::Curator(const std::string& employeeId,
     : Employee(employeeId, fullName, "Curator", baseSalary, yearsOfExperience),
       specializationEra_(specializationEra),
       curatedExhibitionsCount_(0),
-      academicDegree_(academicDegree) {}
+      academicDegree_(academicDegree),
+      curatedExhibitionIds_() {}
+
+std::shared_ptr<Employee> Curator::clone() const {
+    return std::make_shared<Curator>(*this);
+}
+
+double Curator::calculateMonthlySalary() const {
+    double base = Employee::calculateMonthlySalary();
+    double degreeBonus = 0.0;
+    if (academicDegree_.find("PhD") != std::string::npos ||
+        academicDegree_.find("Doctor") != std::string::npos) {
+        degreeBonus = kCuratorPhdBonus;
+    } else if (!academicDegree_.empty()) {
+        degreeBonus = kCuratorOtherDegreeBonus;
+    }
+    double exhibitionBonus = static_cast<double>(curatedExhibitionsCount_) * kCuratorExhibitionBonus;
+    return base + degreeBonus + exhibitionBonus;
+}
 
 bool Curator::canCurateArtifact(const Artifact& artifact) const {
     return artifact.era().name() == specializationEra_ || specializationEra_ == "Universal";
@@ -64,7 +95,12 @@ void Curator::organizeExhibition(Exhibition& exhibition,
         throw StaffNotAvailableException(fullName());
     }
     exhibition.addExhibit(artifact, hall);
-    ++curatedExhibitionsCount_;
+    const std::string& exhId = exhibition.exhibitionId();
+    if (std::find(curatedExhibitionIds_.begin(), curatedExhibitionIds_.end(), exhId) ==
+        curatedExhibitionIds_.end()) {
+        curatedExhibitionIds_.push_back(exhId);
+        ++curatedExhibitionsCount_;
+    }
 }
 
 bool Curator::evaluateArtifactCondition(const Artifact& artifact) const {
@@ -80,6 +116,17 @@ TourGuide::TourGuide(const std::string& employeeId,
       spokenLanguages_(spokenLanguages),
       conductedToursCount_(0),
       guideRating_(5.0) {}
+
+std::shared_ptr<Employee> TourGuide::clone() const {
+    return std::make_shared<TourGuide>(*this);
+}
+
+double TourGuide::calculateMonthlySalary() const {
+    double base = Employee::calculateMonthlySalary();
+    double languageBonus = static_cast<double>(spokenLanguages_.size()) * kGuideLanguageBonus;
+    double ratingBonus = (guideRating_ - 1.0) * kGuideRatingBonusPerPoint;
+    return base + languageBonus + ratingBonus;
+}
 
 bool TourGuide::speaksLanguage(const std::string& language) const {
     for (const std::string& lang : spokenLanguages_) {
@@ -114,6 +161,16 @@ Restorer::Restorer(const std::string& employeeId,
       certificationLevel_(std::clamp(certificationLevel, 1, kMaxCertificationLevel)),
       restoredItemsCount_(0) {}
 
+std::shared_ptr<Employee> Restorer::clone() const {
+    return std::make_shared<Restorer>(*this);
+}
+
+double Restorer::calculateMonthlySalary() const {
+    double base = Employee::calculateMonthlySalary();
+    double certBonus = baseSalary() * (static_cast<double>(certificationLevel_) * kRestorerCertificationBonusRate);
+    return base + certBonus;
+}
+
 bool Restorer::isQualifiedFor(const Artifact& artifact) const {
     if (artifact.estimatedValue() >= kMasterpieceValueThreshold) {
         return certificationLevel_ >= kMinLevelForMasterpiece;
@@ -145,7 +202,25 @@ SecurityGuard::SecurityGuard(const std::string& employeeId,
       hasRadio_(hasRadio),
       resolvedIncidentsCount_(0) {}
 
+std::shared_ptr<Employee> SecurityGuard::clone() const {
+    return std::make_shared<SecurityGuard>(*this);
+}
+
+double SecurityGuard::calculateMonthlySalary() const {
+    double base = Employee::calculateMonthlySalary();
+    double hazardBonus = baseSalary() * kGuardHazardBonusRate;
+    double radioBonus = hasRadio_ ? kGuardRadioBonus : 0.0;
+    double incidentBonus = static_cast<double>(resolvedIncidentsCount_) * kGuardIncidentBonus;
+    return base + hazardBonus + radioBonus + incidentBonus;
+}
+
 void SecurityGuard::assignToHall(const ExhibitionHall& hall) {
+    if (!isOnDuty()) {
+        throw StaffNotAvailableException(fullName());
+    }
+    if (hall.hallNumber() <= 0) {
+        throw InvalidArtifactDataException("Exhibition hall number must be positive");
+    }
     assignedHallNumber_ = hall.hallNumber();
 }
 
@@ -169,15 +244,20 @@ HRDepartment::HRDepartment(const std::string& departmentHead, int maxStaffQuota)
       staffRoster_() {}
 
 void HRDepartment::hireEmployee(const Employee& employee) {
-    if (static_cast<int>(staffRoster_.size()) >= maxStaffQuota_) {
+    for (const std::shared_ptr<Employee>& existing : staffRoster_) {
+        if (existing && existing->employeeId() == employee.employeeId()) {
+            throw InvalidArtifactDataException("Duplicate employee ID: " + employee.employeeId());
+        }
+    }
+    if (staffRoster_.size() >= static_cast<std::size_t>(maxStaffQuota_)) {
         throw HallOvercapacityException("HRDepartment", maxStaffQuota_);
     }
-    staffRoster_.push_back(employee);
+    staffRoster_.push_back(employee.clone());
 }
 
 void HRDepartment::dismissEmployee(const std::string& employeeId) {
     for (auto it = staffRoster_.begin(); it != staffRoster_.end(); ++it) {
-        if (it->employeeId() == employeeId) {
+        if (*it && (*it)->employeeId() == employeeId) {
             staffRoster_.erase(it);
             return;
         }
@@ -187,8 +267,8 @@ void HRDepartment::dismissEmployee(const std::string& employeeId) {
 
 int HRDepartment::countStaffOnDuty() const {
     int count = 0;
-    for (const Employee& emp : staffRoster_) {
-        if (emp.isOnDuty()) {
+    for (const std::shared_ptr<Employee>& emp : staffRoster_) {
+        if (emp && emp->isOnDuty()) {
             ++count;
         }
     }
@@ -197,8 +277,10 @@ int HRDepartment::countStaffOnDuty() const {
 
 double HRDepartment::calculateTotalPayroll() const {
     double total = 0.0;
-    for (const Employee& emp : staffRoster_) {
-        total += emp.calculateMonthlySalary();
+    for (const std::shared_ptr<Employee>& emp : staffRoster_) {
+        if (emp) {
+            total += emp->calculateMonthlySalary();
+        }
     }
     return total;
 }

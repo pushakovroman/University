@@ -24,24 +24,26 @@ class StorageRack {
 public:
     /**
      * @brief Конструктор класса StorageRack.
-     * @param rackCode Инвентарный код стеллажа хранения.
+     * @param rackCode Инвентарный код стеллажа хранения (непустая строка).
      * @param shelfCount Количество полок на стеллаже (>= 1).
-     * @param maxWeightKg Предельная суммарная масса на стеллаже (кг).
+     * @param maxWeightKg Предельная суммарная масса на стеллаже (кг, > 0).
+     * @throw InvalidArtifactDataException При передаче некорректных параметров инициализации.
      */
     StorageRack(const std::string& rackCode = "RACK-A1",
                 int shelfCount = 5,
                 double maxWeightKg = 500.0);
 
     /**
-     * @brief Размещает экспонат на стеллаже, контролируя предел суммарной массы maxWeightKg_.
+     * @brief Размещает экспонат на стеллаже, контролируя предел суммарной массы maxWeightKg_ и отсутствие дубликатов.
      * @param artifact Музейный экспонат, участвующий в операции.
-     * @throw HallOvercapacityException При нарушении бизнес-правил или инвариантов операции.
+     * @throw HallOvercapacityException При превышении предельной массы стеллажа.
+     * @throw InvalidArtifactDataException Если экспонат с таким инвентарным номером уже размещён на стеллаже.
      */
     void placeOnShelf(const Artifact& artifact);
     /**
-     * @brief Снимает экспонат со стеллажа, уменьшая текущую нагрузку и счётчик предметов.
+     * @brief Снимает экспонат со стеллажа по инвентарному номеру, уменьшая текущую нагрузку и счётчик предметов.
      * @param artifact Музейный экспонат, участвующий в операции.
-     * @throw ArtifactNotFoundException При нарушении бизнес-правил или инвариантов операции.
+     * @throw ArtifactNotFoundException Если указанный экспонат не найден на стеллаже.
      */
     void removeFromShelf(const Artifact& artifact);
     /**
@@ -52,6 +54,10 @@ public:
 
     /// @brief Возвращает код стеллажа.
     const std::string& rackCode() const noexcept { return rackCode_; }
+    /// @brief Возвращает количество полок на стеллаже.
+    int shelfCount() const noexcept { return shelfCount_; }
+    /// @brief Возвращает предельную суммарную массу стеллажа (кг).
+    double maxWeightKg() const noexcept { return maxWeightKg_; }
     /// @brief Возвращает количество хранимых предметов.
     int storedCount() const noexcept { return storedCount_; }
     /// @brief Возвращает текущую нагрузку на стеллаж (кг).
@@ -63,6 +69,7 @@ private:
     double maxWeightKg_; ///< Предельная суммарная масса на стеллаже (кг).
     double currentWeightKg_; ///< Текущая суммарная масса предметов на стеллаже (кг).
     int storedCount_; ///< Количество предметов на стеллаже.
+    std::vector<std::string> storedArtifactIds_; ///< Инвентарные номера экспонатов, размещённых на стеллаже.
 };
 
 /**
@@ -75,10 +82,11 @@ class TransportCrate {
 public:
     /**
      * @brief Конструктор класса TransportCrate.
-     * @param crateId Идентификатор транспортировочного кофра.
+     * @param crateId Идентификатор транспортировочного кофра (непустая строка).
      * @param innerBounds Внутренние габариты и предельная масса для кофра.
      * @param isShockproof Наличие ударопрочного демпфирующего слоя.
      * @param isClimateSealed Наличие климатической герметизации кофра.
+     * @throw InvalidArtifactDataException При передаче пустого идентификатора кофра.
      */
     TransportCrate(const std::string& crateId,
                    const Dimensions& innerBounds,
@@ -86,8 +94,9 @@ public:
                    bool isClimateSealed = true);
 
     /**
-     * @brief Упаковывает экспонат в кофр после проверки его состояния (>= 40%) и внутренних габаритов.
+     * @brief Упаковывает экспонат в пустой кофр после проверки его состояния (>= 40%) и внутренних габаритов.
      * @param artifact Музейный экспонат, участвующий в операции.
+     * @throw HallOvercapacityException Если в кофре уже упакован экспонат.
      * @throw RestorationRequiredException При нарушении бизнес-правил или инвариантов операции.
      * @throw InvalidArtifactDataException При нарушении бизнес-правил или инвариантов операции.
      */
@@ -105,6 +114,10 @@ public:
 
     /// @brief Возвращает идентификатор кофра.
     const std::string& crateId() const noexcept { return crateId_; }
+    /// @brief Возвращает наличие ударопрочного демпфирующего слоя.
+    bool isShockproof() const noexcept { return isShockproof_; }
+    /// @brief Возвращает наличие климатической герметизации кофра.
+    bool isClimateSealed() const noexcept { return isClimateSealed_; }
     /// @brief Возвращает инвентарный номер упакованного экспоната.
     const std::string& packedArtifactId() const noexcept { return packedArtifactId_; }
     /// @brief Возвращает true, если кофр пуст.
@@ -160,6 +173,10 @@ public:
 
     /// @brief Возвращает название музея-партнёра.
     const std::string& partnerName() const noexcept { return partnerName_; }
+    /// @brief Возвращает страну расположения партнёра.
+    const std::string& country() const noexcept { return country_; }
+    /// @brief Возвращает город расположения партнёра.
+    const std::string& city() const noexcept { return city_; }
     /// @brief Возвращает текущий рейтинг надёжности партнёра.
     double reliabilityRating() const noexcept { return reliabilityRating_; }
     /// @brief Возвращает признак верификации партнёра.
@@ -183,11 +200,12 @@ class LoanAgreement {
 public:
     /**
      * @brief Конструктор класса LoanAgreement.
-     * @param agreementId Регистрационный номер договора межмузейного займа.
-     * @param artifactId Инвентарный номер экспоната.
+     * @param agreementId Регистрационный номер договора межмузейного займа (непустая строка).
+     * @param artifactId Инвентарный номер экспоната (непустая строка).
      * @param durationDays Срок действия договора займа в днях (>= 1).
-     * @param insuranceDeposit Сумма страхового залога по договору.
+     * @param insuranceDeposit Сумма страхового залога по договору (>= 0).
      * @param partner Музей-партнёр, принимающий экспонат.
+     * @throw InvalidArtifactDataException При передаче некорректных параметров договора.
      */
     LoanAgreement(const std::string& agreementId,
                   const std::string& artifactId,
@@ -196,18 +214,19 @@ public:
                   const PartnerMuseum& partner);
 
     /**
-     * @brief Проверяет сохранность экспоната, рейтинг музея-партнёра и размер страхового депозита (>= 20% стоимости).
+     * @brief Проверяет совпадение инвентарного номера, сохранность экспоната, рейтинг партнёра и размер залога (>= 20%).
      * @param artifact Музейный экспонат, участвующий в операции.
-     * @throw RestorationRequiredException При нарушении бизнес-правил или инвариантов операции.
-     * @throw LoanAgreementViolationException При нарушении бизнес-правил или инвариантов операции.
+     * @throw RestorationRequiredException При критическом состоянии экспоната.
+     * @throw LoanAgreementViolationException При несоответствии номера, рейтинга партнёра или суммы залога.
      */
     void validateLoanForArtifact(const Artifact& artifact) const;
     /**
-     * @brief Фиксирует возврат экспоната: штрафует партнёра (-15) при повреждении или поощряет (+3) при сохранности.
-     * @param partner Музей-партнёр, принимающий экспонат.
-     * @param damaged Признак наличия повреждений при возврате предмета.
+     * @brief Фиксирует однократный возврат экспоната от указанного партнёра и обновляет рейтинг у партнёра и копии в договоре.
+     * @param partner Музей-партнёр, возвращающий экспонат (должен совпадать с partner_).
+     * @param damagedOnReturn Признак наличия повреждений при возврате предмета.
+     * @throw LoanAgreementViolationException При повторном закрытии договора или несовпадении партнёра.
      */
-    void completeReturn(PartnerMuseum& partner, bool damaged);
+    void completeReturn(PartnerMuseum& partner, bool damagedOnReturn);
     /**
      * @brief Вычисляет суточную стоимость аренды: (insuranceDeposit_ * 0.005) / durationDays_.
      * @return Значение типа @c double, вычисленное методом.
@@ -216,6 +235,12 @@ public:
 
     /// @brief Возвращает номер договора займа.
     const std::string& agreementId() const noexcept { return agreementId_; }
+    /// @brief Возвращает инвентарный номер экспоната по договору.
+    const std::string& artifactId() const noexcept { return artifactId_; }
+    /// @brief Возвращает срок действия договора займа в днях.
+    int durationDays() const noexcept { return durationDays_; }
+    /// @brief Возвращает сумму страхового залога по договору.
+    double insuranceDeposit() const noexcept { return insuranceDeposit_; }
     /// @brief Возвращает признак возврата экспоната.
     bool isReturned() const noexcept { return isReturned_; }
     /// @brief Возвращает профиль музея-партнёра.
@@ -240,10 +265,11 @@ class CatalogEntry {
 public:
     /**
      * @brief Конструктор класса CatalogEntry.
-     * @param entryCode Уникальный код учётной карточки каталога.
-     * @param artifactId Инвентарный номер экспоната.
-     * @param hallNumber Порядковый номер выставочного зала.
+     * @param entryCode Уникальный код учётной карточки каталога (непустая строка).
+     * @param artifactId Инвентарный номер экспоната (непустая строка).
+     * @param hallNumber Порядковый номер выставочного зала (> 0).
      * @param scientificDescription Научное и атрибуционное описание экспоната.
+     * @throw InvalidArtifactDataException При передаче некорректных параметров карточки.
      */
     CatalogEntry(const std::string& entryCode,
                  const std::string& artifactId,
@@ -255,12 +281,14 @@ public:
      */
     void publishToOnlineCatalog();
     /**
-     * @brief Обновляет номер зала размещения экспоната в карточке каталога.
-     * @param newHallNumber Номер нового зала размещения экспоната.
+     * @brief Обновляет номер зала размещения экспоната в карточке каталога с проверкой корректности номера (> 0).
+     * @param newHallNumber Номер нового зала размещения экспоната (> 0).
+     * @throw InvalidArtifactDataException Если номер зала <= 0.
      */
     void relocateToHall(int newHallNumber);
     /**
      * @brief Выполняет подстрочный поиск keyword по коду записи, инвентарному номеру и научному описанию.
+     * @details Для пустой строки keyword возвращает false.
      * @param keyword Поисковая подстрока для фильтрации карточек каталога.
      * @return Значение типа @c bool, вычисленное методом.
      */
@@ -272,6 +300,8 @@ public:
     const std::string& artifactId() const noexcept { return artifactId_; }
     /// @brief Возвращает номер выставочного зала.
     int hallNumber() const noexcept { return hallNumber_; }
+    /// @brief Возвращает научное описание экспоната.
+    const std::string& scientificDescription() const noexcept { return scientificDescription_; }
     /// @brief Возвращает статус публикации в онлайн-каталоге.
     bool isPublishedOnline() const noexcept { return isPublishedOnline_; }
 
@@ -293,19 +323,25 @@ class CollectionCatalog {
 public:
     /**
      * @brief Конструктор класса CollectionCatalog.
-     * @param catalogTitle Наименование главного каталога коллекции.
-     * @param lastUpdatedYear Год последнего обновления реестра.
+     * @param catalogTitle Наименование главного каталога коллекции (непустая строка).
+     * @param lastUpdatedYear Год последнего обновления реестра (>= 1900).
+     * @throw InvalidArtifactDataException При передаче некорректных параметров каталога.
      */
     explicit CollectionCatalog(const std::string& catalogTitle = "State Museum Catalog",
                                int lastUpdatedYear = 2026);
 
     /**
-     * @brief Создаёт карточку с кодом CAT-<inv>, публикует её онлайн и добавляет в реестр.
+     * @brief Создаёт карточку с кодом CAT-<inv>, при publishImmediately публикует онлайн и добавляет в реестр без дубликатов.
      * @param artifact Музейный экспонат, участвующий в операции.
-     * @param hallNumber Порядковый номер выставочного зала.
+     * @param hallNumber Порядковый номер выставочного зала (> 0).
      * @param description Краткое научное описание регистрируемого экспоната.
+     * @param publishImmediately Признак немедленной публикации карточки онлайн (по умолчанию true).
+     * @throw InvalidArtifactDataException При дубликате инвентарного номера или некорректном номере зала.
      */
-    void registerArtifact(const Artifact& artifact, int hallNumber, const std::string& description);
+    void registerArtifact(const Artifact& artifact,
+                          int hallNumber,
+                          const std::string& description,
+                          bool publishImmediately = true);
     /**
      * @brief Возвращает константную ссылку на учётную карточку по инвентарному номеру.
      * @param artifactId Инвентарный номер экспоната.
@@ -325,6 +361,10 @@ public:
      */
     int countPublishedEntries() const;
 
+    /// @brief Возвращает наименование главного каталога коллекции.
+    const std::string& catalogTitle() const noexcept { return catalogTitle_; }
+    /// @brief Возвращает год последнего обновления реестра.
+    int lastUpdatedYear() const noexcept { return lastUpdatedYear_; }
     /// @brief Возвращает общее число записей в каталоге.
     std::size_t totalEntries() const noexcept { return entries_.size(); }
     /// @brief Возвращает константный список всех карточек каталога.

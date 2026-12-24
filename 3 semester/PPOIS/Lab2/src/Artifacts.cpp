@@ -17,6 +17,16 @@ constexpr int kMinAdultArtistAge = 14;
 constexpr double kCriticalConditionThreshold = 40.0;
 constexpr double kMaxConditionPercent = 100.0;
 constexpr double kAncientInsuranceMultiplier = 1.35;
+constexpr double kGlassLightBonusFactor = 1.25;
+constexpr double kPaintingWithGlassInsuranceFactor = 0.90;
+constexpr double kPaintingWithoutGlassInsuranceFactor = 1.15;
+constexpr double kDigitizedManuscriptInsuranceFactor = 0.95;
+constexpr double kUndigitizedManuscriptInsuranceFactor = 1.20;
+constexpr double kFragilityInsuranceStep = 0.05;
+constexpr double kMinManuscriptHumidityPercent = 30.0;
+constexpr double kMaxManuscriptHumidityPercent = 100.0;
+constexpr int kMinFragilityLevel = 1;
+constexpr int kMaxFragilityLevel = 10;
 constexpr double kHeavySculptureThresholdKg = 300.0;
 constexpr double kWaxConditionBonus = 5.0;
 constexpr double kDigitizationBonus = 3.0;
@@ -158,10 +168,17 @@ Painting::Painting(const std::string& inventoryNumber,
       paintMedium_(paintMedium),
       hasProtectiveGlass_(false),
       maxLightLux_(maxLightLux),
-      artist_(artist) {}
+      artist_(artist) {
+    if (maxLightLux <= 0.0) {
+        throw InvalidArtifactDataException("Painting max light lux must be positive");
+    }
+}
 
 bool Painting::isLightSafe(double currentLux) const {
-    double effectiveLimit = hasProtectiveGlass_ ? maxLightLux_ * 1.25 : maxLightLux_;
+    if (currentLux < 0.0) {
+        return false;
+    }
+    double effectiveLimit = hasProtectiveGlass_ ? maxLightLux_ * kGlassLightBonusFactor : maxLightLux_;
     return currentLux <= effectiveLimit;
 }
 
@@ -173,6 +190,14 @@ double Painting::evaluateArtisticValue() const {
     double mediumBonus = (paintMedium_ == "Oil") ? 1.15 : 1.05;
     double conditionFactor = conditionPercent() / kMaxConditionPercent;
     return estimatedValue() * mediumBonus * (0.5 + 0.5 * conditionFactor);
+}
+
+double Painting::calculateInsurancePremium(double annualRate) const {
+    double base = Artifact::calculateInsurancePremium(annualRate);
+    double glassFactor = hasProtectiveGlass_
+                             ? kPaintingWithGlassInsuranceFactor
+                             : kPaintingWithoutGlassInsuranceFactor;
+    return base * glassFactor;
 }
 
 Sculpture::Sculpture(const std::string& inventoryNumber,
@@ -189,6 +214,7 @@ Sculpture::Sculpture(const std::string& inventoryNumber,
       material_(material),
       requiresReinforcedFloor_(dimensions.weightKg() >= kHeavySculptureThresholdKg),
       isOutdoorSafe_(isOutdoorSafe),
+      isWaxed_(false),
       artist_(artist) {}
 
 double Sculpture::calculateFloorLoadKgPerSqM() const {
@@ -202,7 +228,10 @@ bool Sculpture::verifyFloorCapacity(double maxLoadKgPerSqM) const {
 
 void Sculpture::applyProtectiveWax() {
     isOutdoorSafe_ = true;
-    repairCondition(kWaxConditionBonus);
+    if (!isWaxed_) {
+        isWaxed_ = true;
+        repairCondition(kWaxConditionBonus);
+    }
 }
 
 AncientManuscript::AncientManuscript(const std::string& inventoryNumber,
@@ -225,19 +254,33 @@ AncientManuscript::AncientManuscript(const std::string& inventoryNumber,
     if (pageCount <= 0) {
         throw InvalidArtifactDataException("Manuscript page count must be positive");
     }
+    if (maxHumidityPercent < kMinManuscriptHumidityPercent ||
+        maxHumidityPercent > kMaxManuscriptHumidityPercent) {
+        throw InvalidArtifactDataException("Manuscript max humidity must be in range [30, 100]");
+    }
 }
 
 void AncientManuscript::digitizeManuscript() {
-    isDigitized_ = true;
-    repairCondition(kDigitizationBonus);
+    if (!isDigitized_) {
+        isDigitized_ = true;
+        repairCondition(kDigitizationBonus);
+    }
 }
 
 bool AncientManuscript::isHumiditySafe(double currentHumidity) const {
-    return currentHumidity >= 30.0 && currentHumidity <= maxHumidityPercent_;
+    return currentHumidity >= kMinManuscriptHumidityPercent && currentHumidity <= maxHumidityPercent_;
 }
 
 double AncientManuscript::estimateReadingHours() const {
     return static_cast<double>(pageCount_) / kPagesPerHour;
+}
+
+double AncientManuscript::calculateInsurancePremium(double annualRate) const {
+    double base = Artifact::calculateInsurancePremium(annualRate);
+    double digitizationFactor = isDigitized_
+                                    ? kDigitizedManuscriptInsuranceFactor
+                                    : kUndigitizedManuscriptInsuranceFactor;
+    return base * digitizationFactor;
 }
 
 ArcheologicalFind::ArcheologicalFind(const std::string& inventoryNumber,
@@ -255,8 +298,21 @@ ArcheologicalFind::ArcheologicalFind(const std::string& inventoryNumber,
       excavationSite_(excavationSite),
       discoveryYear_(discoveryYear),
       soilDepthMeters_(soilDepthMeters),
-      fragilityLevel_(std::clamp(fragilityLevel, 1, 10)),
-      isAuthenticVerified_(false) {}
+      fragilityLevel_(fragilityLevel),
+      isAuthenticVerified_(false) {
+    if (excavationSite.empty()) {
+        throw InvalidArtifactDataException("Excavation site cannot be empty");
+    }
+    if (soilDepthMeters < 0.0) {
+        throw InvalidArtifactDataException("Soil depth cannot be negative");
+    }
+    if (fragilityLevel < kMinFragilityLevel || fragilityLevel > kMaxFragilityLevel) {
+        throw InvalidArtifactDataException("Fragility level must be in range [1, 10]");
+    }
+    if (discoveryYear < creationYear) {
+        throw InvalidArtifactDataException("Discovery year cannot precede creation year");
+    }
+}
 
 bool ArcheologicalFind::verifyAuthenticity(int carbonDatingYear) {
     isAuthenticVerified_ = (std::abs(carbonDatingYear - creationYear()) <= kCarbonDatingToleranceYears);
@@ -271,4 +327,9 @@ double ArcheologicalFind::calculateTransportRisk() const {
 
 int ArcheologicalFind::yearsSinceDiscovery(int currentYear) const {
     return std::max(0, currentYear - discoveryYear_);
+}
+
+double ArcheologicalFind::calculateInsurancePremium(double annualRate) const {
+    double base = Artifact::calculateInsurancePremium(annualRate);
+    return base * (1.0 + kFragilityInsuranceStep * static_cast<double>(fragilityLevel_));
 }

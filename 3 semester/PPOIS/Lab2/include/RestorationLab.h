@@ -58,6 +58,8 @@ public:
     double quantityGrams() const noexcept { return quantityGrams_; }
     /// @brief Возвращает цену одного грамма материала.
     double costPerGram() const noexcept { return costPerGram_; }
+    /// @brief Возвращает признак токсичности реагента.
+    bool isToxic() const noexcept { return isToxic_; }
 
 private:
     std::string materialName_; ///< Наименование реставрационного материала.
@@ -89,8 +91,7 @@ public:
                     bool hasStructuralCracks);
 
     /**
-     * @brief Оценивает срочность реставрации по шкале 1–5 (трещины или <25% -> 5.
-     * @details <50% -> 4; <75% -> 3; иначе 1).
+     * @brief Оценивает срочность реставрации по шкале 1–5 (трещины или <25% -> 5; <45% -> 4; <65% -> 3; <85% -> 2; >=85% -> 1).
      * @return Значение типа @c int, вычисленное методом.
      */
     int assessUrgencyLevel() const;
@@ -107,6 +108,10 @@ public:
 
     /// @brief Возвращает номер акта осмотра.
     const std::string& reportId() const noexcept { return reportId_; }
+    /// @brief Возвращает инвентарный номер осмотренного экспоната.
+    const std::string& artifactId() const noexcept { return artifactId_; }
+    /// @brief Возвращает имя эксперта, проводившего осмотр.
+    const std::string& inspectorName() const noexcept { return inspectorName_; }
     /// @brief Возвращает зафиксированный процент сохранности.
     double recordedCondition() const noexcept { return recordedCondition_; }
 
@@ -141,13 +146,14 @@ public:
                     double estimatedCost);
 
     /**
-     * @brief Списывает расходник, восстанавливает состояние до targetCondition_ (минимум +10%) через реставратора и закрывает наряд.
+     * @brief Проверяет статус наряда, соответствие экспоната и мастера, списывает расходник, доводит сохранность до targetCondition_ и закрывает наряд.
      * @param artifact Музейный экспонат, участвующий в операции.
      * @param restorer Реставратор, выполняющий или принимающий задание.
-     * @param material Материал скульптуры или расходный реставрационный материал.
+     * @param material Расходный реставрационный материал.
      * @param gramsNeeded Требуемая масса расходника в граммах (> 0).
-     * @throw InsufficientFundsException При нарушении бизнес-правил или инвариантов операции.
-     * @throw StaffNotAvailableException При нарушении бизнес-правил или инвариантов операции.
+     * @throw InvalidArtifactDataException Если наряд уже завершён или передан несоответствующий экспонат.
+     * @throw StaffNotAvailableException Если мастер не совпадает с назначенным, не на смене или не имеет допуска.
+     * @throw InsufficientFundsException При нехватке расходного материала.
      */
     void executeTask(Artifact& artifact,
                      Restorer& restorer,
@@ -155,7 +161,7 @@ public:
                      double gramsNeeded);
     /**
      * @brief Рассчитывает фактическую себестоимость: gramsUsed * costPerGram + laborHours * 45.0.
-     * @param material Материал скульптуры или расходный реставрационный материал.
+     * @param material Расходный реставрационный материал.
      * @param gramsUsed Фактически израсходованная масса материала (г).
      * @param laborHours Фактические трудозатраты в часах.
      * @return Значение типа @c double, вычисленное методом.
@@ -164,15 +170,27 @@ public:
                                double gramsUsed,
                                double laborHours) const;
     /**
-     * @brief Возвращает статус завершения наряда-задания (isFinished_).
-     * @return Значение типа @c bool, вычисленное методом.
+     * @brief Оценивает оставшиеся трудозатраты в часах по разнице targetCondition_ - artifact.conditionPercent().
+     * @details Возвращает 0.0 для завершённого наряда или при достижении целевой сохранности;
+     * 0.8 ч на 1% дефицита (с коэффициентом 1.25 для аварийных предметов < 40%).
+     * @param artifact Музейный экспонат, привязанный к наряду.
+     * @return Оценка оставшихся часов работы.
+     * @throw InvalidArtifactDataException Если инвентарный номер экспоната не совпадает с artifactId_.
      */
-    bool isCompleted() const;
+    double estimateRemainingWorkHours(const Artifact& artifact) const;
 
     /// @brief Возвращает код задания на реставрацию.
     const std::string& taskId() const noexcept { return taskId_; }
+    /// @brief Возвращает инвентарный номер реставрируемого экспоната.
+    const std::string& artifactId() const noexcept { return artifactId_; }
+    /// @brief Возвращает табельный номер назначенного реставратора.
+    const std::string& assignedRestorerId() const noexcept { return assignedRestorerId_; }
+    /// @brief Возвращает целевой процент сохранности.
+    double targetCondition() const noexcept { return targetCondition_; }
     /// @brief Возвращает сметную стоимость задания.
     double estimatedCost() const noexcept { return estimatedCost_; }
+    /// @brief Возвращает статус завершения наряда-задания.
+    bool isCompleted() const noexcept { return isFinished_; }
 
 private:
     std::string taskId_; ///< Идентификатор наряда-задания на реставрацию.
@@ -202,11 +220,12 @@ public:
                         double equipmentBudget = 25000.0);
 
     /**
-     * @brief Регистрирует наряд TASK-<inv> (цель 95%, смета 1200) с проверкой квоты очереди и квалификации мастера.
+     * @brief Регистрирует наряд TASK-<inv> (цель 95%, смета 1200) с проверкой дубликата активной задачи, квоты очереди и квалификации мастера.
      * @param artifact Музейный экспонат, участвующий в операции.
      * @param restorer Реставратор, выполняющий или принимающий задание.
-     * @throw HallOvercapacityException При нарушении бизнес-правил или инвариантов операции.
-     * @throw StaffNotAvailableException При нарушении бизнес-правил или инвариантов операции.
+     * @throw InvalidArtifactDataException Если для этого экспоната уже есть незавершённый наряд.
+     * @throw HallOvercapacityException При превышении квоты активных задач.
+     * @throw StaffNotAvailableException При недостаточной квалификации реставратора.
      */
     void acceptForRestoration(const Artifact& artifact, const Restorer& restorer);
     /**

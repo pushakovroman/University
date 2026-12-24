@@ -26,8 +26,9 @@ public:
     /**
      * @brief Конструктор класса SecurityCamera.
      * @param cameraId Идентификатор камеры видеонаблюдения.
-     * @param hallNumber Порядковый номер выставочного зала.
+     * @param hallNumber Порядковый номер выставочного зала (> 0).
      * @param hasNightVision Наличие инфракрасного ночного видения.
+     * @throw InvalidArtifactDataException При hallNumber <= 0.
      */
     SecurityCamera(const std::string& cameraId = "CAM-01",
                    int hallNumber = 1,
@@ -37,6 +38,10 @@ public:
      * @brief Включает режим видеозаписи камеры (isRecording_ = true).
      */
     void startRecording();
+    /**
+     * @brief Останавливает режим видеозаписи камеры (isRecording_ = false).
+     */
+    void stopRecording();
     /**
      * @brief Записывает hours часов видео (2.5 ГБ/ч) с контролем лимита диска 100 ГБ.
      * @param hours Длительность записываемого видеофрагмента в часах.
@@ -50,8 +55,12 @@ public:
 
     /// @brief Возвращает идентификатор камеры.
     const std::string& cameraId() const noexcept { return cameraId_; }
+    /// @brief Возвращает номер контролируемого зала.
+    int hallNumber() const noexcept { return hallNumber_; }
     /// @brief Возвращает true, если ведётся видеозапись.
     bool isRecording() const noexcept { return isRecording_; }
+    /// @brief Возвращает признак наличия инфракрасного ночного видения.
+    bool hasNightVision() const noexcept { return hasNightVision_; }
     /// @brief Возвращает занятый объём архива в гигабайтах.
     double storageUsedGb() const noexcept { return storageUsedGb_; }
 
@@ -74,7 +83,8 @@ public:
     /**
      * @brief Конструктор класса AlarmTrigger.
      * @param triggerId Идентификатор охранного извещателя.
-     * @param zoneHallNumber Номер контролируемого зала.
+     * @param zoneHallNumber Номер контролируемого зала (> 0).
+     * @throw InvalidArtifactDataException При zoneHallNumber <= 0.
      */
     AlarmTrigger(const std::string& triggerId = "ALM-01",
                  int zoneHallNumber = 1);
@@ -83,6 +93,12 @@ public:
      * @brief Ставит охранный извещатель на охрану (isArmed_ = true).
      */
     void armTrigger();
+    /**
+     * @brief Снимает охранный извещатель с охраны (isArmed_ = false); требует дежурного охранника.
+     * @param guard Дежурный охранник, выполняющий снятие зоны с охраны.
+     * @throw StaffNotAvailableException Если охранник не находится на смене.
+     */
+    void disarmTrigger(SecurityGuard& guard);
     /**
      * @brief Фиксирует срабатывание датчика.
      * @details Если зона снята с охраны, генерирует нарушение безопасности.
@@ -98,6 +114,8 @@ public:
 
     /// @brief Возвращает идентификатор извещателя.
     const std::string& triggerId() const noexcept { return triggerId_; }
+    /// @brief Возвращает номер контролируемого зала.
+    int zoneHallNumber() const noexcept { return zoneHallNumber_; }
     /// @brief Возвращает true, если датчик стоит на охране.
     bool isArmed() const noexcept { return isArmed_; }
     /// @brief Возвращает true, если зафиксирована тревога.
@@ -174,13 +192,15 @@ public:
     explicit SecurityControlCenter(const std::string& centerId = "SEC-HQ");
 
     /**
-     * @brief Регистрирует камеру видеонаблюдения на диспетчерском пульте.
+     * @brief Регистрирует камеру видеонаблюдения на диспетчерском пульте с проверкой уникальности cameraId.
      * @param camera Регистрируемая камера видеонаблюдения.
+     * @throw InvalidArtifactDataException При дубликате идентификатора камеры.
      */
     void registerCamera(const SecurityCamera& camera);
     /**
-     * @brief Подключает охранно-пожарный извещатель к пульту охраны.
+     * @brief Подключает охранно-пожарный извещатель к пульту охраны с проверкой уникальности triggerId.
      * @param alarm Регистрируемый охранно-пожарный датчик.
+     * @throw InvalidArtifactDataException При дубликате идентификатора извещателя.
      */
     void registerAlarm(const AlarmTrigger& alarm);
     /**

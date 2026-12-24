@@ -13,6 +13,7 @@
 #include "ExhibitionsAndEvents.h"
 #include "HallsAndClimate.h"
 #include "MuseumExceptions.h"
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -39,7 +40,16 @@ public:
              int yearsOfExperience);
     /// @brief Виртуальный деструктор по умолчанию.
     virtual ~Employee() = default;
+    Employee(const Employee&) = default;
+    Employee& operator=(const Employee&) = default;
+    Employee(Employee&&) = default;
+    Employee& operator=(Employee&&) = default;
 
+    /**
+     * @brief Создаёт полиморфную копию объекта сотрудника для хранения без object slicing.
+     * @return Умный указатель @c std::shared_ptr<Employee> на копию текущего объекта.
+     */
+    virtual std::shared_ptr<Employee> clone() const;
     /**
      * @brief Открывает рабочую смену сотрудника (isOnDuty_ = true).
      */
@@ -101,6 +111,16 @@ public:
             const std::string& academicDegree = "PhD in Art History");
 
     /**
+     * @brief Создаёт полиморфную копию объекта куратора.
+     * @return Умный указатель @c std::shared_ptr<Employee> на копию объекта Curator.
+     */
+    std::shared_ptr<Employee> clone() const override;
+    /**
+     * @brief Рассчитывает месячный оклад куратора с надбавками за учёную степень и организованные выставки.
+     * @return Значение типа @c double, вычисленное методом.
+     */
+    double calculateMonthlySalary() const override;
+    /**
      * @brief Проверяет соответствие эпохи экспоната специализации куратора (или универсальный профиль "Universal").
      * @param artifact Музейный экспонат, участвующий в операции.
      * @return Значение типа @c bool, вычисленное методом.
@@ -108,6 +128,7 @@ public:
     bool canCurateArtifact(const Artifact& artifact) const;
     /**
      * @brief Добавляет экспонат на выставку, проверяя смену, специализацию куратора и правила выставки.
+     * @details Каждая уникальная выставка увеличивает счётчик curatedExhibitionsCount_ не более одного раза.
      * @param exhibition Выставка для добавления в расписание, организации или продажи билета.
      * @param artifact Музейный экспонат, участвующий в операции.
      * @param hall Выставочный зал, задействованный в операции.
@@ -129,11 +150,14 @@ public:
     int curatedExhibitionsCount() const noexcept { return curatedExhibitionsCount_; }
     /// @brief Возвращает профильную эпоху куратора.
     const std::string& specializationEra() const noexcept { return specializationEra_; }
+    /// @brief Возвращает учёную степень куратора.
+    const std::string& academicDegree() const noexcept { return academicDegree_; }
 
 private:
     std::string specializationEra_; ///< Историческая эпоха специализации куратора (или "Universal").
-    int curatedExhibitionsCount_; ///< Счётчик организованных куратором выставок.
+    int curatedExhibitionsCount_; ///< Счётчик организованных куратором уникальных выставок.
     std::string academicDegree_; ///< Учёная степень куратора.
+    std::vector<std::string> curatedExhibitionIds_; ///< Идентификаторы выставок, уже учтённых за куратором.
 };
 
 /**
@@ -158,6 +182,16 @@ public:
               int yearsOfExperience,
               const std::vector<std::string>& spokenLanguages);
 
+    /**
+     * @brief Создаёт полиморфную копию объекта экскурсовода.
+     * @return Умный указатель @c std::shared_ptr<Employee> на копию объекта TourGuide.
+     */
+    std::shared_ptr<Employee> clone() const override;
+    /**
+     * @brief Рассчитывает месячный оклад экскурсовода с надбавками за рабочие языки и рейтинг.
+     * @return Значение типа @c double, вычисленное методом.
+     */
+    double calculateMonthlySalary() const override;
     /**
      * @brief Проверяет наличие языка language в списке spokenLanguages_ экскурсовода.
      * @param language Язык рукописи, экскурсии или озвучки аудиогида.
@@ -213,6 +247,16 @@ public:
              int certificationLevel = 3);
 
     /**
+     * @brief Создаёт полиморфную копию объекта реставратора.
+     * @return Умный указатель @c std::shared_ptr<Employee> на копию объекта Restorer.
+     */
+    std::shared_ptr<Employee> clone() const override;
+    /**
+     * @brief Рассчитывает месячный оклад реставратора с надбавкой за квалификационный разряд.
+     * @return Значение типа @c double, вычисленное методом.
+     */
+    double calculateMonthlySalary() const override;
+    /**
      * @brief Проверяет допуск реставратора: для шедевров (>= 100 000) требуется разряд >= 4, для прочих >= 1.
      * @param artifact Музейный экспонат, участвующий в операции.
      * @return Значение типа @c bool, вычисленное методом.
@@ -231,6 +275,8 @@ public:
      */
     void upgradeCertification();
 
+    /// @brief Возвращает профильный материал реставратора.
+    const std::string& specialtyMaterial() const noexcept { return specialtyMaterial_; }
     /// @brief Возвращает квалификационный разряд реставратора (1–5).
     int certificationLevel() const noexcept { return certificationLevel_; }
     /// @brief Возвращает число отреставрированных предметов.
@@ -267,8 +313,20 @@ public:
                   bool hasRadio = true);
 
     /**
-     * @brief Назначает охранника на пост в указанном выставочном зале.
-     * @param hall Выставочный зал, задействованный в операции.
+     * @brief Создаёт полиморфную копию объекта охранника.
+     * @return Умный указатель @c std::shared_ptr<Employee> на копию объекта SecurityGuard.
+     */
+    std::shared_ptr<Employee> clone() const override;
+    /**
+     * @brief Рассчитывает месячный оклад охранника с надбавками за опасность, радиостанцию и инциденты.
+     * @return Значение типа @c double, вычисленное методом.
+     */
+    double calculateMonthlySalary() const override;
+    /**
+     * @brief Назначает дежурного охранника на пост в указанном выставочном зале.
+     * @param hall Выставочный зал, задействованный в операции (номер зала > 0).
+     * @throw StaffNotAvailableException Если охранник не находится на смене.
+     * @throw InvalidArtifactDataException Если номер зала <= 0.
      */
     void assignToHall(const ExhibitionHall& hall);
     /**
@@ -285,6 +343,10 @@ public:
 
     /// @brief Возвращает номер закреплённого за охранником зала.
     int assignedHallNumber() const noexcept { return assignedHallNumber_; }
+    /// @brief Возвращает номер охранной лицензии.
+    const std::string& licenseNumber() const noexcept { return licenseNumber_; }
+    /// @brief Возвращает признак наличия исправной радиостанции.
+    bool hasRadio() const noexcept { return hasRadio_; }
     /// @brief Возвращает число отработанных инцидентов.
     int resolvedIncidentsCount() const noexcept { return resolvedIncidentsCount_; }
 
@@ -312,9 +374,10 @@ public:
                  int maxStaffQuota = 50);
 
     /**
-     * @brief Зачисляет сотрудника в штат с проверкой лимита квоты maxStaffQuota_.
+     * @brief Зачисляет полиморфную копию сотрудника в штат с проверкой уникальности ID и квоты maxStaffQuota_.
      * @param employee Сотрудник, принимаемый в штат.
-     * @throw HallOvercapacityException При нарушении бизнес-правил или инвариантов операции.
+     * @throw InvalidArtifactDataException При попытке нанять сотрудника с дублирующимся employeeId.
+     * @throw HallOvercapacityException При превышении штатной квоты maxStaffQuota_.
      */
     void hireEmployee(const Employee& employee);
     /**
@@ -329,20 +392,20 @@ public:
      */
     int countStaffOnDuty() const;
     /**
-     * @brief Рассчитывает суммарный месячный фонд оплаты труда всех сотрудников в штате.
+     * @brief Полиморфно рассчитывает суммарный месячный фонд оплаты труда всех сотрудников в штате.
      * @return Значение типа @c double, вычисленное методом.
      */
     double calculateTotalPayroll() const;
 
     /// @brief Возвращает текущую численность штата.
     std::size_t staffCount() const noexcept { return staffRoster_.size(); }
-    /// @brief Возвращает константный список сотрудников в штате.
-    const std::vector<Employee>& staffRoster() const noexcept { return staffRoster_; }
+    /// @brief Возвращает константный полиморфный список сотрудников в штате.
+    const std::vector<std::shared_ptr<Employee>>& staffRoster() const noexcept { return staffRoster_; }
 
 private:
     std::string departmentHead_; ///< ФИО руководителя отдела кадров.
     int maxStaffQuota_; ///< Максимальная штатная численность музея (>= 1).
-    std::vector<Employee> staffRoster_; ///< Штатный реестр сотрудников музея.
+    std::vector<std::shared_ptr<Employee>> staffRoster_; ///< Полиморфный штатный реестр сотрудников музея.
 };
 
 #endif // MUSEUM_STAFF_AND_HR_H

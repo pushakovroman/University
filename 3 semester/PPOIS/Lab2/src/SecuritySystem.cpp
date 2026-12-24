@@ -19,10 +19,18 @@ SecurityCamera::SecurityCamera(const std::string& cameraId, int hallNumber, bool
       hallNumber_(hallNumber),
       isRecording_(true),
       hasNightVision_(hasNightVision),
-      storageUsedGb_(0.0) {}
+      storageUsedGb_(0.0) {
+    if (hallNumber <= 0) {
+        throw InvalidArtifactDataException("Camera hall number must be positive");
+    }
+}
 
 void SecurityCamera::startRecording() {
     isRecording_ = true;
+}
+
+void SecurityCamera::stopRecording() {
+    isRecording_ = false;
 }
 
 void SecurityCamera::recordFootage(double hours) {
@@ -44,10 +52,21 @@ AlarmTrigger::AlarmTrigger(const std::string& triggerId, int zoneHallNumber)
     : triggerId_(triggerId),
       zoneHallNumber_(zoneHallNumber),
       isArmed_(true),
-      isTripped_(false) {}
+      isTripped_(false) {
+    if (zoneHallNumber <= 0) {
+        throw InvalidArtifactDataException("Alarm zone hall number must be positive");
+    }
+}
 
 void AlarmTrigger::armTrigger() {
     isArmed_ = true;
+}
+
+void AlarmTrigger::disarmTrigger(SecurityGuard& guard) {
+    if (!guard.isOnDuty()) {
+        throw StaffNotAvailableException(guard.fullName());
+    }
+    isArmed_ = false;
 }
 
 void AlarmTrigger::tripAlarm() {
@@ -58,6 +77,9 @@ void AlarmTrigger::tripAlarm() {
 }
 
 void AlarmTrigger::resetAlarm(SecurityGuard& guard) {
+    if (!guard.isOnDuty()) {
+        throw StaffNotAvailableException(guard.fullName());
+    }
     guard.respondToIncident();
     isTripped_ = false;
 }
@@ -89,10 +111,20 @@ SecurityControlCenter::SecurityControlCenter(const std::string& centerId)
     : centerId_(centerId), isLockdownActive_(false), cameras_(), alarms_() {}
 
 void SecurityControlCenter::registerCamera(const SecurityCamera& camera) {
+    for (const SecurityCamera& existing : cameras_) {
+        if (existing.cameraId() == camera.cameraId()) {
+            throw InvalidArtifactDataException("Duplicate camera ID: " + camera.cameraId());
+        }
+    }
     cameras_.push_back(camera);
 }
 
 void SecurityControlCenter::registerAlarm(const AlarmTrigger& alarm) {
+    for (const AlarmTrigger& existing : alarms_) {
+        if (existing.triggerId() == alarm.triggerId()) {
+            throw InvalidArtifactDataException("Duplicate alarm trigger ID: " + alarm.triggerId());
+        }
+    }
     alarms_.push_back(alarm);
 }
 

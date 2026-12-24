@@ -13,6 +13,7 @@ constexpr double kTemporarySurcharge = 1.25;
 constexpr double kVipSurcharge = 1.60;
 constexpr double kMetersPerHallStop = 120.0;
 constexpr int kMinRentBatteryPercent = 20;
+constexpr int kMinScheduleYear = 1900;
 } // namespace
 
 Exhibition::Exhibition(const std::string& exhibitionId,
@@ -26,7 +27,11 @@ Exhibition::Exhibition(const std::string& exhibitionId,
       baseTicketPrice_(baseTicketPrice),
       isTemporary_(isTemporary),
       isOpen_(false),
-      artifactIds_() {}
+      artifactIds_() {
+    if (exhibitionId.empty() || title.empty() || baseTicketPrice < 0.0) {
+        throw InvalidArtifactDataException("Invalid exhibition parameters");
+    }
+}
 
 void Exhibition::addExhibit(const Artifact& artifact, const ExhibitionHall& hall) {
     if (artifact.needsRestoration()) {
@@ -34,6 +39,9 @@ void Exhibition::addExhibit(const Artifact& artifact, const ExhibitionHall& hall
     }
     if (hall.maxVisitors() <= 0) {
         throw HallOvercapacityException(hall.hallName(), hall.maxVisitors());
+    }
+    if (std::find(artifactIds_.begin(), artifactIds_.end(), artifact.inventoryNumber()) != artifactIds_.end()) {
+        throw InvalidArtifactDataException("Artifact already added to exhibition: " + artifact.inventoryNumber());
     }
     artifactIds_.push_back(artifact.inventoryNumber());
 }
@@ -61,7 +69,11 @@ double Exhibition::calculateExhibitionPrice(bool isVip) const {
 }
 
 ExcursionRoute::ExcursionRoute(const std::string& routeId, const std::string& routeTitle)
-    : routeId_(routeId), routeTitle_(routeTitle), durationMinutes_(0), hallSequence_() {}
+    : routeId_(routeId), routeTitle_(routeTitle), durationMinutes_(0), hallSequence_() {
+    if (routeId.empty() || routeTitle.empty()) {
+        throw InvalidArtifactDataException("Invalid excursion route parameters");
+    }
+}
 
 void ExcursionRoute::appendHallStop(const ExhibitionHall& hall, int minutesInHall) {
     hallSequence_.push_back(hall.hallNumber());
@@ -87,12 +99,19 @@ GuidedTour::GuidedTour(const std::string& tourId,
                        const ExcursionRoute& route)
     : tourId_(tourId),
       language_(language),
-      maxParticipants_(std::max(1, maxParticipants)),
+      maxParticipants_(maxParticipants),
       currentParticipants_(0),
       isCompleted_(false),
-      route_(route) {}
+      route_(route) {
+    if (tourId.empty() || language.empty() || maxParticipants <= 0) {
+        throw InvalidArtifactDataException("Invalid guided tour parameters");
+    }
+}
 
 void GuidedTour::enrollParticipant() {
+    if (isCompleted_) {
+        throw ExhibitionClosedException("GuidedTour " + tourId_ + " is already completed");
+    }
     if (currentParticipants_ >= maxParticipants_) {
         throw TicketSoldOutException("GuidedTour " + tourId_);
     }
@@ -100,12 +119,18 @@ void GuidedTour::enrollParticipant() {
 }
 
 void GuidedTour::cancelParticipant() {
+    if (isCompleted_) {
+        throw ExhibitionClosedException("GuidedTour " + tourId_ + " is already completed");
+    }
     if (currentParticipants_ > 0) {
         --currentParticipants_;
     }
 }
 
 void GuidedTour::conductTour() {
+    if (isCompleted_) {
+        throw ExhibitionClosedException("GuidedTour " + tourId_ + " is already completed");
+    }
     if (currentParticipants_ == 0 || route_.stopsCount() == 0) {
         throw ExhibitionClosedException("GuidedTour " + tourId_ + " has no participants or stops");
     }
@@ -124,7 +149,11 @@ AudioGuideDevice::AudioGuideDevice(const std::string& deviceId,
       batteryPercent_(std::clamp(batteryPercent, 0, 100)),
       selectedLanguage_(selectedLanguage),
       isRented_(false),
-      loadedTracksCount_(loadedTracksCount) {}
+      loadedTracksCount_(loadedTracksCount) {
+    if (deviceId.empty() || loadedTracksCount < 0) {
+        throw InvalidArtifactDataException("Invalid audio guide device parameters");
+    }
+}
 
 void AudioGuideDevice::rentToVisitor(const std::string& language) {
     if (needsCharging() || isRented_) {
@@ -135,6 +164,15 @@ void AudioGuideDevice::rentToVisitor(const std::string& language) {
 }
 
 void AudioGuideDevice::playTrack(int trackMinutes) {
+    if (!isRented_) {
+        throw InvalidTicketException("AudioGuide " + deviceId_ + " is not rented");
+    }
+    if (trackMinutes <= 0) {
+        throw InvalidArtifactDataException("Track duration must be positive");
+    }
+    if (batteryPercent_ <= 0) {
+        throw StaffNotAvailableException("AudioGuide " + deviceId_ + " battery depleted");
+    }
     int drain = std::max(1, trackMinutes / 2);
     batteryPercent_ = std::max(0, batteryPercent_ - drain);
 }
@@ -156,9 +194,13 @@ SpecialEvent::SpecialEvent(const std::string& eventId,
     : eventId_(eventId),
       eventName_(eventName),
       eventType_(eventType),
-      maxGuests_(std::max(1, maxGuests)),
+      maxGuests_(maxGuests),
       registeredGuests_(0),
-      entryFee_(entryFee) {}
+      entryFee_(entryFee) {
+    if (eventId.empty() || eventName.empty() || maxGuests <= 0 || entryFee < 0.0) {
+        throw InvalidArtifactDataException("Invalid special event parameters");
+    }
+}
 
 void SpecialEvent::registerGuest() {
     if (isSoldOut()) {
@@ -176,14 +218,38 @@ bool SpecialEvent::isSoldOut() const {
 }
 
 ExhibitionSchedule::ExhibitionSchedule(int calendarYear)
-    : calendarYear_(calendarYear), activeExhibitions_(), plannedEvents_() {}
+    : calendarYear_(calendarYear), activeExhibitions_(), plannedEvents_() {
+    if (calendarYear < kMinScheduleYear) {
+        throw InvalidArtifactDataException("Schedule calendar year must be >= 1900");
+    }
+}
 
 void ExhibitionSchedule::scheduleExhibition(const Exhibition& exhibition) {
+    for (const Exhibition& existing : activeExhibitions_) {
+        if (existing.exhibitionId() == exhibition.exhibitionId()) {
+            throw InvalidArtifactDataException("Exhibition already scheduled: " + exhibition.exhibitionId());
+        }
+    }
     activeExhibitions_.push_back(exhibition);
 }
 
 void ExhibitionSchedule::scheduleEvent(const SpecialEvent& event) {
+    for (const SpecialEvent& existing : plannedEvents_) {
+        if (existing.eventId() == event.eventId()) {
+            throw InvalidArtifactDataException("Special event already scheduled: " + event.eventId());
+        }
+    }
     plannedEvents_.push_back(event);
+}
+
+void ExhibitionSchedule::openScheduledExhibition(const std::string& exhibitionId) {
+    for (Exhibition& ex : activeExhibitions_) {
+        if (ex.exhibitionId() == exhibitionId) {
+            ex.openExhibition();
+            return;
+        }
+    }
+    throw ArtifactNotFoundException(exhibitionId);
 }
 
 int ExhibitionSchedule::countOpenExhibitions() const {

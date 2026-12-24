@@ -22,11 +22,12 @@ class DiscountPolicy {
 public:
     /**
      * @brief Конструктор класса DiscountPolicy.
-     * @param studentDiscount Доля скидки для студентов (по умолчанию 0.30).
-     * @param seniorDiscount Доля скидки для пенсионеров (по умолчанию 0.40).
-     * @param childDiscount Доля скидки для детей (по умолчанию 0.50).
-     * @param groupThreshold Минимальный размер группы для оптовой скидки.
-     * @param groupDiscount Доля групповой скидки (по умолчанию 0.20).
+     * @param studentDiscount Доля скидки для студентов в диапазоне [0.0, 1.0] (по умолчанию 0.30).
+     * @param seniorDiscount Доля скидки для пенсионеров в диапазоне [0.0, 1.0] (по умолчанию 0.40).
+     * @param childDiscount Доля скидки для детей в диапазоне [0.0, 1.0] (по умолчанию 0.50).
+     * @param groupThreshold Минимальный размер группы для оптовой скидки (> 0).
+     * @param groupDiscount Доля групповой скидки в диапазоне [0.0, 1.0] (по умолчанию 0.20).
+     * @throw InvalidArtifactDataException При выходе скидок за [0.0, 1.0] или groupThreshold <= 0.
      */
     DiscountPolicy(double studentDiscount = 0.30,
                    double seniorDiscount = 0.40,
@@ -37,10 +38,11 @@ public:
     /**
      * @brief Рассчитывает долю скидки: дети (<=14) 50%, пенсионеры (>=60) 40%, студенты 30%.
      * @details +15% для членов клуба; максимум 70%.
-     * @param visitorAge Возраст посетителя в полных годах.
+     * @param visitorAge Возраст посетителя в полных годах (>= 0).
      * @param isStudent Признак наличия студенческого статуса.
      * @param isMember Признак наличия активной клубной карты музея.
      * @return Значение типа @c double, вычисленное методом.
+     * @throw InvalidArtifactDataException При отрицательном возрасте посетителя.
      */
     double calculateDiscountPercent(int visitorAge, bool isStudent, bool isMember) const;
     /**
@@ -78,10 +80,11 @@ public:
      * @brief Конструктор класса Visitor.
      * @param visitorId Уникальный идентификатор посетителя.
      * @param fullName Полное имя автора, сотрудника или посетителя.
-     * @param age Возраст посетителя.
+     * @param age Возраст посетителя (>= 0).
      * @param isStudent Признак наличия студенческого статуса.
-     * @param walletBalance Начальный баланс кошелька посетителя.
+     * @param walletBalance Начальный баланс кошелька посетителя (>= 0).
      * @param hasMembership Признак участия в клубной программе лояльности.
+     * @throw InvalidArtifactDataException При отрицательном возрасте или балансе кошелька.
      */
     Visitor(const std::string& visitorId,
             const std::string& fullName,
@@ -91,9 +94,10 @@ public:
             bool hasMembership = false);
 
     /**
-     * @brief Списывает сумму amount с кошелька посетителя при достаточном балансе.
-     * @param amount Денежная сумма операции.
-     * @throw InsufficientFundsException При нарушении бизнес-правил или инвариантов операции.
+     * @brief Списывает положительную сумму amount с кошелька посетителя при достаточном балансе.
+     * @param amount Денежная сумма операции (> 0).
+     * @throw InvalidArtifactDataException При amount <= 0.
+     * @throw InsufficientFundsException При недостаточном балансе кошелька.
      */
     void payAmount(double amount);
     /**
@@ -142,7 +146,8 @@ public:
      * @param ticketNumber Уникальный номер билета.
      * @param visitorId Уникальный идентификатор посетителя.
      * @param exhibitionId Уникальный идентификатор выставки.
-     * @param finalPrice Итоговая оплаченная стоимость билета.
+     * @param finalPrice Итоговая оплаченная стоимость билета (>= 0).
+     * @throw InvalidArtifactDataException При отрицательной стоимости билета.
      */
     Ticket(const std::string& ticketNumber,
            const std::string& visitorId,
@@ -156,9 +161,9 @@ public:
      */
     void validateAndUse(const std::string& targetExhibitionId);
     /**
-     * @brief Оформляет возврат неиспользованного билета и зачисляет finalPrice_ обратно на кошелёк посетителя.
-     * @param visitor Посетитель музея, участвующий в транзакции.
-     * @throw InvalidTicketException При нарушении бизнес-правил или инвариантов операции.
+     * @brief Оформляет возврат неиспользованного билета владельцу и зачисляет finalPrice_ обратно на кошелёк.
+     * @param visitor Посетитель-владелец билета, участвующий в транзакции.
+     * @throw InvalidTicketException Если билет использован, возвращён или не принадлежит посетителю.
      */
     void refundTicket(Visitor& visitor);
     /**
@@ -170,6 +175,8 @@ public:
 
     /// @brief Возвращает уникальный номер билета.
     const std::string& ticketNumber() const noexcept { return ticketNumber_; }
+    /// @brief Возвращает идентификатор посетителя-владельца билета.
+    const std::string& visitorId() const noexcept { return visitorId_; }
     /// @brief Возвращает оплаченную стоимость билета.
     double finalPrice() const noexcept { return finalPrice_; }
     /// @brief Возвращает true, если билет уже погашен.
@@ -219,7 +226,7 @@ public:
      */
     double redeemPoints(int pointsToUse);
     /**
-     * @brief Автоматически повышает уровень карты: Gold при >= 500 баллов, Platinum при >= 1500 баллов.
+     * @brief Автоматически повышает уровень карты без понижения: Silver -> Gold (>= 500) -> Platinum (>= 1500).
      */
     void upgradeTierIfEligible();
     /**
@@ -229,6 +236,8 @@ public:
 
     /// @brief Возвращает номер клубной карты.
     const std::string& cardNumber() const noexcept { return cardNumber_; }
+    /// @brief Возвращает идентификатор владельца клубной карты.
+    const std::string& holderVisitorId() const noexcept { return holderVisitorId_; }
     /// @brief Возвращает текущий уровень статуса карты.
     const std::string& tierName() const noexcept { return tierName_; }
     /// @brief Возвращает накопленные бонусные баллы.
@@ -254,7 +263,8 @@ class CloakroomTag {
 public:
     /**
      * @brief Конструктор класса CloakroomTag.
-     * @param tagNumber Номер бирки/ячейки гардероба.
+     * @param tagNumber Номер бирки/ячейки гардероба (> 0).
+     * @throw InvalidArtifactDataException При tagNumber <= 0.
      */
     explicit CloakroomTag(int tagNumber = 1);
 

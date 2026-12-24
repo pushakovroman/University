@@ -18,6 +18,20 @@ constexpr int kPointsPerCurrencyUnit = 5;
 constexpr double kCurrencyPerPoint = 0.10;
 constexpr int kGoldTierThreshold = 500;
 constexpr int kPlatinumTierThreshold = 1500;
+
+bool isValidDiscountRate(double rate) {
+    return rate >= 0.0 && rate <= 1.0;
+}
+
+int tierRank(const std::string& tierName) {
+    if (tierName == "Platinum") {
+        return 2;
+    }
+    if (tierName == "Gold") {
+        return 1;
+    }
+    return 0;
+}
 } // namespace
 
 DiscountPolicy::DiscountPolicy(double studentDiscount,
@@ -29,9 +43,22 @@ DiscountPolicy::DiscountPolicy(double studentDiscount,
       seniorDiscount_(seniorDiscount),
       childDiscount_(childDiscount),
       groupThreshold_(groupThreshold),
-      groupDiscount_(groupDiscount) {}
+      groupDiscount_(groupDiscount) {
+    if (!isValidDiscountRate(studentDiscount) ||
+        !isValidDiscountRate(seniorDiscount) ||
+        !isValidDiscountRate(childDiscount) ||
+        !isValidDiscountRate(groupDiscount)) {
+        throw InvalidArtifactDataException("Discount rates must be in [0.0, 1.0]");
+    }
+    if (groupThreshold <= 0) {
+        throw InvalidArtifactDataException("Group discount threshold must be positive");
+    }
+}
 
 double DiscountPolicy::calculateDiscountPercent(int visitorAge, bool isStudent, bool isMember) const {
+    if (visitorAge < 0) {
+        throw InvalidArtifactDataException("Visitor age must be non-negative");
+    }
     double discount = 0.0;
     if (visitorAge <= kChildMaxAge) {
         discount = childDiscount_;
@@ -69,13 +96,23 @@ Visitor::Visitor(const std::string& visitorId,
       age_(age),
       isStudent_(isStudent),
       walletBalance_(walletBalance),
-      hasMembership_(hasMembership) {}
+      hasMembership_(hasMembership) {
+    if (age < 0) {
+        throw InvalidArtifactDataException("Visitor age must be non-negative");
+    }
+    if (!(walletBalance >= 0.0)) {
+        throw InvalidArtifactDataException("Visitor wallet balance must be non-negative");
+    }
+}
 
 void Visitor::payAmount(double amount) {
+    if (!(amount > 0.0)) {
+        throw InvalidArtifactDataException("Payment amount must be positive");
+    }
     if (amount > walletBalance_) {
         throw InsufficientFundsException(amount, walletBalance_);
     }
-    walletBalance_ -= std::max(0.0, amount);
+    walletBalance_ -= amount;
 }
 
 void Visitor::topUpWallet(double amount) {
@@ -97,7 +134,11 @@ Ticket::Ticket(const std::string& ticketNumber,
       exhibitionId_(exhibitionId),
       finalPrice_(finalPrice),
       isUsed_(false),
-      isRefunded_(false) {}
+      isRefunded_(false) {
+    if (!(finalPrice >= 0.0)) {
+        throw InvalidArtifactDataException("Ticket final price must be non-negative");
+    }
+}
 
 void Ticket::validateAndUse(const std::string& targetExhibitionId) {
     if (!isValidForExhibition(targetExhibitionId)) {
@@ -107,7 +148,7 @@ void Ticket::validateAndUse(const std::string& targetExhibitionId) {
 }
 
 void Ticket::refundTicket(Visitor& visitor) {
-    if (isUsed_ || isRefunded_) {
+    if (isUsed_ || isRefunded_ || visitor.visitorId() != visitorId_) {
         throw InvalidTicketException(ticketNumber_);
     }
     isRefunded_ = true;
@@ -145,9 +186,10 @@ double MembershipCard::redeemPoints(int pointsToUse) {
 }
 
 void MembershipCard::upgradeTierIfEligible() {
-    if (loyaltyPoints_ >= kPlatinumTierThreshold) {
+    int currentRank = tierRank(tierName_);
+    if (loyaltyPoints_ >= kPlatinumTierThreshold && currentRank < 2) {
         tierName_ = "Platinum";
-    } else if (loyaltyPoints_ >= kGoldTierThreshold) {
+    } else if (loyaltyPoints_ >= kGoldTierThreshold && currentRank < 1) {
         tierName_ = "Gold";
     }
 }
@@ -157,7 +199,11 @@ void MembershipCard::deactivateCard() {
 }
 
 CloakroomTag::CloakroomTag(int tagNumber)
-    : tagNumber_(tagNumber), visitorId_(""), itemsCount_(0), isOccupied_(false) {}
+    : tagNumber_(tagNumber), visitorId_(""), itemsCount_(0), isOccupied_(false) {
+    if (tagNumber <= 0) {
+        throw InvalidArtifactDataException("Cloakroom tag number must be positive");
+    }
+}
 
 void CloakroomTag::acceptItems(const Visitor& visitor, int count) {
     if (isOccupied_ || count <= 0) {

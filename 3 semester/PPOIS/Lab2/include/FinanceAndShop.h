@@ -51,7 +51,8 @@ public:
      */
     void allocateExpense(double amount);
     /**
-     * @brief Зачисляет плановую государственную субсидию stateSubsidy_ в доход бюджета.
+     * @brief Однократно зачисляет плановую государственную субсидию stateSubsidy_ в доход бюджета.
+     * @throw InvalidArtifactDataException При повторной попытке применить субсидию.
      */
     void applyStateSubsidy();
     /**
@@ -66,6 +67,8 @@ public:
     double totalRevenue() const noexcept { return totalRevenue_; }
     /// @brief Возвращает суммарные расходы бюджета.
     double totalExpenses() const noexcept { return totalExpenses_; }
+    /// @brief Возвращает true, если государственная субсидия уже применена.
+    bool isSubsidyApplied() const noexcept { return subsidyApplied_; }
 
 private:
     int fiscalYear_; ///< Финансовый год бюджета.
@@ -73,6 +76,7 @@ private:
     double totalRevenue_; ///< Накопленная сумма доходов за период.
     double totalExpenses_; ///< Накопленная сумма расходов за период.
     double stateSubsidy_; ///< Размер плановой государственной субсидии (>= 0).
+    bool subsidyApplied_; ///< Признак уже выполненного начисления государственной субсидии.
 };
 
 /**
@@ -92,27 +96,31 @@ public:
                  const DiscountPolicy& discountPolicy = DiscountPolicy());
 
     /**
-     * @brief Комплексная продажа билета: проверка открытости выставки, допуск в зал, расчёт скидки, оплата, зачисление в кассу/бюджет, выдача Ticket.
+     * @brief Атомарная продажа билета: проверка выставки, вместимости зала и баланса до изменения состояния.
+     * @details Учитывает надбавку временных выставок (+25%); при оплате картой выручка сразу идёт в budget,
+     * при оплате наличными — только в кассу cashInRegister_ (без двойного учёта до инкассации).
      * @param visitor Посетитель музея, участвующий в транзакции.
-     * @param exhibition Выставка для добавления в расписание, организации или продажи билета.
+     * @param exhibition Выставка для продажи билета.
      * @param hall Выставочный зал, задействованный в операции.
-     * @param budget Финансовый бюджет музея для зачисления или списания средств.
+     * @param budget Финансовый бюджет музея для зачисления безналичной оплаты.
+     * @param payByCard Признак безналичной оплаты картой (false — наличные в кассу).
      * @return Значение типа @c Ticket, вычисленное методом.
-     * @throw ExhibitionClosedException При нарушении бизнес-правил или инвариантов операции.
-     * @throw HallOvercapacityException При нарушении бизнес-правил или инвариантов операции.
-     * @throw InsufficientFundsException При нарушении бизнес-правил или инвариантов операции.
+     * @throw ExhibitionClosedException Если выставка закрыта.
+     * @throw HallOvercapacityException Если в зале нет свободных мест.
+     * @throw InsufficientFundsException Если у посетителя недостаточно средств.
      */
     Ticket sellTicket(Visitor& visitor,
                       const Exhibition& exhibition,
                       ExhibitionHall& hall,
-                      MuseumBudget& budget);
+                      MuseumBudget& budget,
+                      bool payByCard = false);
     /**
-     * @brief Оформляет возврат: списывает сумму из бюджета, возвращает деньги на кошелёк посетителя и корректирует кассу.
+     * @brief Атомарно оформляет возврат: сначала проверяет валидность билета и владельца, затем возвращает средства из кассы (остаток из бюджета).
      * @param ticket Возвращаемый входной билет.
-     * @param visitor Посетитель музея, участвующий в транзакции.
-     * @param budget Финансовый бюджет музея для зачисления или списания средств.
-     * @throw InsufficientFundsException При нарушении бизнес-правил или инвариантов операции.
-     * @throw InvalidTicketException При нарушении бизнес-правил или инвариантов операции.
+     * @param visitor Посетитель-владелец билета, участвующий в транзакции.
+     * @param budget Финансовый бюджет музея для покрытия остатка при нехватке наличных в кассе.
+     * @throw InvalidTicketException Если билет использован, возвращён или не принадлежит посетителю.
+     * @throw InsufficientFundsException Если средств в кассе и бюджете недостаточно.
      */
     void processTicketRefund(Ticket& ticket, Visitor& visitor, MuseumBudget& budget);
     /**
@@ -259,25 +267,29 @@ public:
     explicit GiftShop(const std::string& shopName = "Museum Art Shop");
 
     /**
-     * @brief Добавляет новую товарную позицию в ассортимент сувенирной лавки.
+     * @brief Добавляет новую товарную позицию в ассортимент сувенирной лавки с проверкой уникальности SKU.
      * @param item Добавляемая товарная позиция сувенира.
+     * @throw InvalidArtifactDataException При попытке добавить товар с дублирующимся skuCode.
      */
     void addSouvenirItem(const SouvenirItem& item);
     /**
-     * @brief Ищет товар по SKU, списывает оплату с посетителя, уменьшает остаток и переводит выручку в бюджет.
+     * @brief Атомарно продаёт сувенир по SKU с опциональной скидкой по клубной карте и зачислением выручки в бюджет.
      * @param visitor Посетитель музея, участвующий в транзакции.
      * @param skuCode Артикул (SKU) сувенирного товара.
-     * @param quantity Количество приобретаемых единиц товара.
-     * @param budget Финансовый бюджет музея для зачисления или списания средств.
-     * @return Значение типа @c double, вычисленное методом.
-     * @throw ArtifactNotFoundException При нарушении бизнес-правил или инвариантов операции.
-     * @throw InsufficientFundsException При нарушении бизнес-правил или инвариантов операции.
-     * @throw TicketSoldOutException При нарушении бизнес-правил или инвариантов операции.
+     * @param quantity Количество приобретаемых единиц товара (> 0).
+     * @param budget Финансовый бюджет музея для зачисления выручки.
+     * @param memberCard Необязательный указатель на клубную карту посетителя для расчёта скидки.
+     * @return Фактически оплаченная итоговая стоимость покупки.
+     * @throw ArtifactNotFoundException Если товар с указанным SKU не найден.
+     * @throw InvalidArtifactDataException Если quantity <= 0.
+     * @throw TicketSoldOutException Если на складе недостаточно единиц товара.
+     * @throw InsufficientFundsException Если у посетителя недостаточно средств.
      */
     double purchaseSouvenir(Visitor& visitor,
                             const std::string& skuCode,
                             int quantity,
-                            MuseumBudget& budget);
+                            MuseumBudget& budget,
+                            const MembershipCard* memberCard = nullptr);
     /**
      * @brief Вычисляет общую розничную стоимость всех товарных остатков в магазине.
      * @return Значение типа @c double, вычисленное методом.
@@ -315,16 +327,18 @@ public:
            const std::string& city = "Minsk");
 
     /**
-     * @brief Регистрирует новый выставочный зал в структуре музейного комплекса.
+     * @brief Регистрирует новый выставочный зал в структуре музейного комплекса с проверкой уникальности номера.
      * @param hall Выставочный зал, задействованный в операции.
+     * @throw InvalidArtifactDataException При дубликате номера зала hall.hallNumber().
      */
     void addExhibitionHall(const ExhibitionHall& hall);
     /**
-     * @brief Сквозная приёмка нового экспоната: размещает в StorageVault и регистрирует в CollectionCatalog.
+     * @brief Сквозная приёмка нового экспоната: проверяет наличие зала, размещает в StorageVault и регистрирует в CollectionCatalog.
      * @param artifact Музейный экспонат, участвующий в операции.
-     * @param targetHallNumber Целевой номер зала приписки в каталоге.
+     * @param targetHallNumber Целевой номер существующего зала приписки в каталоге.
      * @param description Краткое научное описание регистрируемого экспоната.
-     * @throw HallOvercapacityException При нарушении бизнес-правил или инвариантов операции.
+     * @throw InvalidArtifactDataException Если зал с номером targetHallNumber не зарегистрирован в музее.
+     * @throw HallOvercapacityException При переполнении фондохранилища.
      */
     void acquireNewArtifact(Artifact& artifact, int targetHallNumber, const std::string& description);
     /**
@@ -345,18 +359,34 @@ public:
 
     /// @brief Возвращает название музея.
     const std::string& museumName() const noexcept { return museumName_; }
+    /// @brief Возвращает год основания музея.
+    int foundedYear() const noexcept { return foundedYear_; }
+    /// @brief Возвращает город расположения музея.
+    const std::string& city() const noexcept { return city_; }
     /// @brief Возвращает ссылку на главный каталог коллекции.
     CollectionCatalog& catalog() noexcept { return catalog_; }
+    /// @brief Возвращает константную ссылку на главный каталог коллекции.
+    const CollectionCatalog& catalog() const noexcept { return catalog_; }
     /// @brief Возвращает ссылку на фондохранилище музея.
     StorageVault& vault() noexcept { return vault_; }
+    /// @brief Возвращает константную ссылку на фондохранилище музея.
+    const StorageVault& vault() const noexcept { return vault_; }
     /// @brief Возвращает ссылку на финансовый бюджет музея.
     MuseumBudget& budget() noexcept { return budget_; }
+    /// @brief Возвращает константную ссылку на финансовый бюджет музея.
+    const MuseumBudget& budget() const noexcept { return budget_; }
     /// @brief Возвращает ссылку на отдел кадров музея.
     HRDepartment& hrDepartment() noexcept { return hrDepartment_; }
+    /// @brief Возвращает константную ссылку на отдел кадров музея.
+    const HRDepartment& hrDepartment() const noexcept { return hrDepartment_; }
     /// @brief Возвращает ссылку на диспетчерский пульт охраны.
     SecurityControlCenter& securityCenter() noexcept { return securityCenter_; }
+    /// @brief Возвращает константную ссылку на диспетчерский пульт охраны.
+    const SecurityControlCenter& securityCenter() const noexcept { return securityCenter_; }
     /// @brief Возвращает ссылку на список выставочных залов музея.
     std::vector<ExhibitionHall>& halls() noexcept { return halls_; }
+    /// @brief Возвращает константную ссылку на список выставочных залов музея.
+    const std::vector<ExhibitionHall>& halls() const noexcept { return halls_; }
 
 private:
     std::string museumName_; ///< Официальное название музейного комплекса.
